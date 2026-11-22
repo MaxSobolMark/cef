@@ -28,7 +28,7 @@ python3 "$build_dir/automate-git.py" \
   --no-build \
   --no-distrib \
   --arm64-build \
-  --build-target=cefsimple
+  --build-target=cefclient
 df -h "$build_dir"
 
 if [[ ! -f "$build_dir/depot_tools/python3_bin_reldir.txt" ]]; then
@@ -70,7 +70,7 @@ python3 "$build_dir/automate-git.py" \
   --no-debug-build \
   --minimal-distrib \
   --arm64-build \
-  --build-target=cefsimple
+  --build-target=cefclient
 df -h "$build_dir"
 
 dist="$build_dir/chromium/src/cef/binary_distrib"

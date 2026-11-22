@@ -62,7 +62,7 @@ case "$platform" in
     arch_flag=--arm64-build
     out_subdir=Release_GN_arm64
     dist_glob="cef_binary_*_macosarm64_minimal.tar.bz2"
-    ninja_targets=(cefsimple)
+    ninja_targets=(cefclient)
 
     if ! command -v gtar >/dev/null 2>&1 || ! command -v zstd >/dev/null 2>&1; then
       brew install gnu-tar zstd
@@ -326,7 +326,21 @@ if [[ "$compile_rc" -eq 0 ]]; then
     --no-debug-build \
     --minimal-distrib-only \
     "$arch_flag" \
-    --build-target=cefsimple
+    --build-target="${ninja_targets[0]}"
+
+  if [[ "$platform" == "macos" ]]; then
+    python3 - "$build_dir/chromium/src/cef/binary_distrib" << 'PY'
+import ctypes, glob, re, sys
+dist = glob.glob(sys.argv[1] + "/cef_binary_*_macosarm64_minimal")[0]
+hdr = open(dist + "/include/cef_api_versions.h").read()
+m = re.search(r"#elif defined\(OS_MAC\)\s+#define CEF_API_HASH_999999 \"([0-9a-f]+)\"", hdr)
+assert m
+lib = ctypes.CDLL(dist + "/Release/Chromium Embedded Framework.framework/Chromium Embedded Framework")
+lib.cef_api_hash.argtypes = [ctypes.c_int, ctypes.c_int]
+lib.cef_api_hash.restype = ctypes.c_char_p
+assert m.group(1) == lib.cef_api_hash(999999, 0).decode()
+PY
+  fi
 
   dist="$build_dir/chromium/src/cef/binary_distrib"
   # shellcheck disable=SC2086
