@@ -102,10 +102,10 @@ index 7dc1ea24a..cd3e2c2b0 100644
    // Create a new implementation object.
    // Always call Initialize() after creation.
 diff --git a/libcef/browser/views/basic_panel_view.cc b/libcef/browser/views/basic_panel_view.cc
-index d4cb32576..bb09dca1e 100644
+index d4cb32576..811de4039 100644
 --- a/libcef/browser/views/basic_panel_view.cc
 +++ b/libcef/browser/views/basic_panel_view.cc
-@@ -1,13 +1,266 @@
+@@ -1,13 +1,280 @@
 -// Copyright 2016 The Chromium Embedded Framework Authors. All rights reserved.
 -// Use of this source code is governed by a BSD-style license that can be found
 -// in the LICENSE file.
@@ -206,11 +206,24 @@ index d4cb32576..bb09dca1e 100644
 +  }
 +}
 +
-+void CefBasicPanelView::OnPaint(gfx::Canvas* canvas) {
-+  ParentClass::OnPaint(canvas);
++void CefBasicPanelView::OnThemeChanged() {
++  ParentClass::OnThemeChanged();
 +#if !defined(USE_AURA)
-+  PaintMatte(canvas);
++  if (matte_enabled_) {
++    SetBackground(nullptr);
++    SyncMatteWindow();
++  }
 +#endif
++}
++
++void CefBasicPanelView::OnPaint(gfx::Canvas* canvas) {
++#if !defined(USE_AURA)
++  if (matte_enabled_) {
++    PaintMatte(canvas);
++    return;
++  }
++#endif
++  ParentClass::OnPaint(canvas);
 +}
 +
 +SkPath CefBasicPanelView::BuildCutoutPath() const {
@@ -317,6 +330,7 @@ index d4cb32576..bb09dca1e 100644
 +    }
 +    return;
 +  }
++  SetBackground(nullptr);
 +  bool created_layer = false;
 +  if (!layer()) {
 +    SetPaintToLayer();
@@ -377,7 +391,7 @@ index d4cb32576..bb09dca1e 100644
  BEGIN_METADATA(CefBasicPanelView)
  END_METADATA
 diff --git a/libcef/browser/views/basic_panel_view.h b/libcef/browser/views/basic_panel_view.h
-index 39eebc967..337ecf73e 100644
+index 39eebc967..d6442f58d 100644
 --- a/libcef/browser/views/basic_panel_view.h
 +++ b/libcef/browser/views/basic_panel_view.h
 @@ -1,13 +1,18 @@
@@ -403,7 +417,7 @@ index 39eebc967..337ecf73e 100644
  
  class CefBasicPanelView : public CefPanelView<views::View, CefPanelDelegate> {
    METADATA_HEADER(CefBasicPanelView, views::View)
-@@ -15,11 +20,51 @@ class CefBasicPanelView : public CefPanelView<views::View, CefPanelDelegate> {
+@@ -15,11 +20,52 @@ class CefBasicPanelView : public CefPanelView<views::View, CefPanelDelegate> {
   public:
    using ParentClass = CefPanelView<views::View, CefPanelDelegate>;
  
@@ -428,6 +442,7 @@ index 39eebc967..337ecf73e 100644
 +  void RemovedFromWidget() override;
 +  void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
 +  void VisibilityChanged(views::View* starting_from, bool is_visible) override;
++  void OnThemeChanged() override;
 +  void OnPaint(gfx::Canvas* canvas) override;
 +
 +  void PaintMatteLayer(const ui::PaintContext& context);
