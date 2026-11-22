@@ -102,10 +102,10 @@ index 7dc1ea24a..cd3e2c2b0 100644
    // Create a new implementation object.
    // Always call Initialize() after creation.
 diff --git a/libcef/browser/views/basic_panel_view.cc b/libcef/browser/views/basic_panel_view.cc
-index d4cb32576..d2c09b495 100644
+index d4cb32576..bb09dca1e 100644
 --- a/libcef/browser/views/basic_panel_view.cc
 +++ b/libcef/browser/views/basic_panel_view.cc
-@@ -1,13 +1,214 @@
+@@ -1,13 +1,266 @@
 -// Copyright 2016 The Chromium Embedded Framework Authors. All rights reserved.
 -// Use of this source code is governed by a BSD-style license that can be found
 -// in the LICENSE file.
@@ -206,6 +206,13 @@ index d4cb32576..d2c09b495 100644
 +  }
 +}
 +
++void CefBasicPanelView::OnPaint(gfx::Canvas* canvas) {
++  ParentClass::OnPaint(canvas);
++#if !defined(USE_AURA)
++  PaintMatte(canvas);
++#endif
++}
++
 +SkPath CefBasicPanelView::BuildCutoutPath() const {
 +  SkPathBuilder builder(SkPathFillType::kEvenOdd);
 +  builder.addRect(SkRect::MakeWH(width(), height()));
@@ -220,6 +227,36 @@ index d4cb32576..d2c09b495 100644
 +    }
 +  }
 +  return builder.detach();
++}
++
++void CefBasicPanelView::PaintMatte(gfx::Canvas* canvas) const {
++  if (!matte_enabled_ || width() <= 0 || height() <= 0) {
++    return;
++  }
++  SkPath path = BuildCutoutPath();
++  if (SkColorGetA(tint_color_) > 0) {
++    cc::PaintFlags fill;
++    fill.setAntiAlias(true);
++    fill.setStyle(cc::PaintFlags::kFill_Style);
++    fill.setColor(tint_color_);
++    canvas->DrawPath(path, fill);
++  }
++  if (cutout_width_ > 0 && cutout_height_ > 0 &&
++      SkColorGetA(border_color_) > 0) {
++    cc::PaintFlags stroke;
++    stroke.setAntiAlias(true);
++    stroke.setStyle(cc::PaintFlags::kStroke_Style);
++    stroke.setStrokeWidth(1.0f);
++    stroke.setColor(border_color_);
++    SkRect cut = SkRect::MakeXYWH(cutout_x_, cutout_y_,
++                                  cutout_width_, cutout_height_);
++    SkRect border_rect = cut.makeOutset(0.5f, 0.5f);
++    float r = cutout_radius_ > 0
++                  ? static_cast<float>(cutout_radius_) + 0.5f
++                  : 0.0f;
++    canvas->sk_canvas()->drawRRect(
++        SkRRect::MakeRectXY(border_rect, r, r), stroke);
++  }
 +}
 +
 +void CefBasicPanelView::SyncMatteWindow() {
@@ -271,6 +308,38 @@ index d4cb32576..d2c09b495 100644
 +    matte_window_->layer()->ClearBackdropFilterBounds();
 +  }
 +  matte_window_->layer()->SchedulePaint(gfx::Rect(size()));
++#else
++  if (!matte_enabled_ || !GetWidget()) {
++    if (layer()) {
++      layer()->SetBackgroundBlur(0.0f);
++      layer()->ClearBackdropFilterBounds();
++      DestroyLayer();
++    }
++    return;
++  }
++  bool created_layer = false;
++  if (!layer()) {
++    SetPaintToLayer();
++    created_layer = true;
++  }
++  if (ui::Layer* matte_layer = layer()) {
++    matte_layer->SetFillsBoundsOpaquely(false);
++    if (IsDrawn() && blur_radius_ > 0 && width() > 0 && height() > 0) {
++      matte_layer->SetBackgroundBlur(static_cast<float>(blur_radius_));
++      matte_layer->SetBackdropFilterQuality(0.33f);
++      matte_layer->SetBackdropFilterBounds(BuildCutoutPath());
++    } else {
++      matte_layer->SetBackgroundBlur(0.0f);
++      matte_layer->ClearBackdropFilterBounds();
++    }
++    matte_layer->SchedulePaint(gfx::Rect(size()));
++  }
++  if (created_layer) {
++    if (views::Widget* widget = GetWidget()) {
++      widget->ReorderNativeViews();
++    }
++  }
++  SchedulePaint();
 +#endif
 +}
 +
@@ -284,6 +353,12 @@ index d4cb32576..d2c09b495 100644
 +  if (matte_window_->parent()) {
 +    matte_window_->parent()->RemoveChild(matte_window_.get());
 +  }
++#else
++  if (layer()) {
++    layer()->SetBackgroundBlur(0.0f);
++    layer()->ClearBackdropFilterBounds();
++    DestroyLayer();
++  }
 +#endif
 +}
 +
@@ -293,30 +368,7 @@ index d4cb32576..d2c09b495 100644
 +    return;
 +  }
 +  ui::PaintRecorder recorder(context, size());
-+  SkPath path = BuildCutoutPath();
-+  if (SkColorGetA(tint_color_) > 0) {
-+    cc::PaintFlags fill;
-+    fill.setAntiAlias(true);
-+    fill.setStyle(cc::PaintFlags::kFill_Style);
-+    fill.setColor(tint_color_);
-+    recorder.canvas()->DrawPath(path, fill);
-+  }
-+  if (cutout_width_ > 0 && cutout_height_ > 0 &&
-+      SkColorGetA(border_color_) > 0) {
-+    cc::PaintFlags stroke;
-+    stroke.setAntiAlias(true);
-+    stroke.setStyle(cc::PaintFlags::kStroke_Style);
-+    stroke.setStrokeWidth(1.0f);
-+    stroke.setColor(border_color_);
-+    SkRect cut = SkRect::MakeXYWH(cutout_x_, cutout_y_,
-+                                  cutout_width_, cutout_height_);
-+    SkRect border_rect = cut.makeOutset(0.5f, 0.5f);
-+    float r = cutout_radius_ > 0
-+                  ? static_cast<float>(cutout_radius_) + 0.5f
-+                  : 0.0f;
-+    recorder.canvas()->sk_canvas()->drawRRect(
-+        SkRRect::MakeRectXY(border_rect, r, r), stroke);
-+  }
++  PaintMatte(recorder.canvas());
 +#else
 +  (void)context;
 +#endif
@@ -325,7 +377,7 @@ index d4cb32576..d2c09b495 100644
  BEGIN_METADATA(CefBasicPanelView)
  END_METADATA
 diff --git a/libcef/browser/views/basic_panel_view.h b/libcef/browser/views/basic_panel_view.h
-index 39eebc967..666e6c0f3 100644
+index 39eebc967..337ecf73e 100644
 --- a/libcef/browser/views/basic_panel_view.h
 +++ b/libcef/browser/views/basic_panel_view.h
 @@ -1,13 +1,18 @@
@@ -351,7 +403,7 @@ index 39eebc967..666e6c0f3 100644
  
  class CefBasicPanelView : public CefPanelView<views::View, CefPanelDelegate> {
    METADATA_HEADER(CefBasicPanelView, views::View)
-@@ -15,11 +20,49 @@ class CefBasicPanelView : public CefPanelView<views::View, CefPanelDelegate> {
+@@ -15,11 +20,51 @@ class CefBasicPanelView : public CefPanelView<views::View, CefPanelDelegate> {
   public:
    using ParentClass = CefPanelView<views::View, CefPanelDelegate>;
  
@@ -376,11 +428,13 @@ index 39eebc967..666e6c0f3 100644
 +  void RemovedFromWidget() override;
 +  void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
 +  void VisibilityChanged(views::View* starting_from, bool is_visible) override;
++  void OnPaint(gfx::Canvas* canvas) override;
 +
 +  void PaintMatteLayer(const ui::PaintContext& context);
 +
 + private:
 +  SkPath BuildCutoutPath() const;
++  void PaintMatte(gfx::Canvas* canvas) const;
 +  void SyncMatteWindow();
 +  void DetachMatteWindow();
 +
@@ -404,10 +458,10 @@ index 39eebc967..666e6c0f3 100644
 -#endif  // CEF_LIBCEF_BROWSER_VIEWS_BASIC_PANEL_VIEW_H_
 +#endif
 diff --git a/libcef/browser/views/browser_view_impl.cc b/libcef/browser/views/browser_view_impl.cc
-index 738121ccf..ac3fde9e8 100644
+index 738121ccf..9209abd03 100644
 --- a/libcef/browser/views/browser_view_impl.cc
 +++ b/libcef/browser/views/browser_view_impl.cc
-@@ -17,13 +17,103 @@
+@@ -17,13 +17,169 @@
  #include "cef/libcef/browser/views/window_impl.h"
  #include "chrome/browser/profiles/profile.h"
  #include "components/input/native_web_keyboard_event.h"
@@ -508,10 +562,76 @@ index 738121ccf..ac3fde9e8 100644
 +
 +WEB_CONTENTS_USER_DATA_KEY_IMPL(WebContentsSafeAreaObserver);
 +
++class WebContentsBackgroundColorObserver
++    : public content::WebContentsObserver,
++      public content::WebContentsUserData<WebContentsBackgroundColorObserver> {
++ public:
++  static void SetForWebContents(content::WebContents* web_contents,
++                                SkColor color) {
++    if (!web_contents) {
++      return;
++    }
++    auto* observer = FromWebContents(web_contents);
++    if (!observer) {
++      observer = new WebContentsBackgroundColorObserver(web_contents);
++      web_contents->SetUserData(UserDataKey(), base::WrapUnique(observer));
++    }
++    observer->SetColor(color);
++  }
++
++  WebContentsBackgroundColorObserver(
++      const WebContentsBackgroundColorObserver&) = delete;
++  WebContentsBackgroundColorObserver& operator=(
++      const WebContentsBackgroundColorObserver&) = delete;
++
++  ~WebContentsBackgroundColorObserver() override = default;
++
++  void SetColor(SkColor color) {
++    color_ = color;
++    Apply();
++  }
++
++ private:
++  friend class content::WebContentsUserData<WebContentsBackgroundColorObserver>;
++
++  explicit WebContentsBackgroundColorObserver(
++      content::WebContents* web_contents)
++      : content::WebContentsObserver(web_contents),
++        content::WebContentsUserData<WebContentsBackgroundColorObserver>(
++            *web_contents) {}
++
++  void RenderFrameCreated(content::RenderFrameHost* rfh) override {
++    if (!rfh->GetParentOrOuterDocument()) {
++      Apply();
++    }
++  }
++
++  void RenderViewReady() override { Apply(); }
++
++  void DidFinishNavigation(content::NavigationHandle* handle) override {
++    if (handle->IsInPrimaryMainFrame() && handle->HasCommitted()) {
++      Apply();
++    }
++  }
++
++  void Apply() {
++    web_contents()->SetPageBaseBackgroundColor(color_);
++    if (auto* rwhv = web_contents()->GetRenderWidgetHostView()) {
++      rwhv->SetBackgroundColor(color_);
++    }
++  }
++
++  SkColor color_ = SK_ColorTRANSPARENT;
++
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(WebContentsBackgroundColorObserver);
++
  std::optional<cef_gesture_command_t> GetGestureCommand(
      ui::GestureEvent* event) {
  #if BUILDFLAG(IS_MAC)
-@@ -170,10 +260,19 @@ CefBrowserViewImpl::~CefBrowserViewImpl() {
+@@ -170,10 +326,19 @@ CefBrowserViewImpl::~CefBrowserViewImpl() {
  
  void CefBrowserViewImpl::WebContentsCreated(
      content::WebContents* web_contents) {
@@ -531,7 +651,7 @@ index 738121ccf..ac3fde9e8 100644
  }
  
  void CefBrowserViewImpl::WebContentsDestroyed(
-@@ -273,6 +372,9 @@ void CefBrowserViewImpl::SetCornerRadius(int radius) {
+@@ -273,6 +438,9 @@ void CefBrowserViewImpl::SetCornerRadius(int radius) {
    }
    corner_radius_ = radius;
    ApplyCornerRadius();
@@ -541,7 +661,7 @@ index 738121ccf..ac3fde9e8 100644
  }
  
  void CefBrowserViewImpl::ApplyCornerRadius() {
-@@ -291,6 +393,86 @@ void CefBrowserViewImpl::ApplyCornerRadius() {
+@@ -291,6 +459,86 @@ void CefBrowserViewImpl::ApplyCornerRadius() {
    }
  }
  
@@ -628,7 +748,7 @@ index 738121ccf..ac3fde9e8 100644
  cef_runtime_style_t CefBrowserViewImpl::GetRuntimeStyle() {
    CEF_REQUIRE_VALID_RETURN(CEF_RUNTIME_STYLE_DEFAULT);
    return IsAlloyStyle() ? CEF_RUNTIME_STYLE_ALLOY : CEF_RUNTIME_STYLE_CHROME;
-@@ -305,9 +487,38 @@ void CefBrowserViewImpl::RequestFocus() {
+@@ -305,9 +553,36 @@ void CefBrowserViewImpl::RequestFocus() {
  
  void CefBrowserViewImpl::SetBackgroundColor(cef_color_t color) {
    CEF_REQUIRE_VALID_RETURN_VOID();
@@ -664,13 +784,11 @@ index 738121ccf..ac3fde9e8 100644
 +      views::WebContentsSetBackgroundColor::CreateForWebContentsWithColor(
 +          wc, SK_ColorTRANSPARENT);
 +    }
-+    if (auto* rwhv = wc->GetRenderWidgetHostView()) {
-+      rwhv->SetBackgroundColor(color);
-+    }
++    WebContentsBackgroundColorObserver::SetForWebContents(wc, color);
    }
  }
  
-@@ -372,6 +583,11 @@ void CefBrowserViewImpl::AddedToWidget() {
+@@ -372,6 +647,11 @@ void CefBrowserViewImpl::AddedToWidget() {
  
    // May call Widget::ThemeChanged().
    cef_widget_->AddAssociatedProfile(profile_);
@@ -682,7 +800,7 @@ index 738121ccf..ac3fde9e8 100644
  }
  
  void CefBrowserViewImpl::RemovedFromWidget() {
-@@ -385,6 +601,7 @@ void CefBrowserViewImpl::OnBoundsChanged() {
+@@ -385,6 +665,7 @@ void CefBrowserViewImpl::OnBoundsChanged() {
      on_bounds_changed_.Run();
    }
    ApplyCornerRadius();
