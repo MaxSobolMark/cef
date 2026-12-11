@@ -990,10 +990,10 @@ index 036a0ddc3..78673dcd3 100644
  ]
 diff --git a/patch/patches/blink_safe_area_viewport.patch b/patch/patches/blink_safe_area_viewport.patch
 new file mode 100644
-index 000000000..4408f6768
+index 000000000..a3038671fa68c5b03ada8f0418c00238d3e0f335
 --- /dev/null
 +++ b/patch/patches/blink_safe_area_viewport.patch
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,404 @@
 +diff --git content/browser/renderer_host/render_widget_host_view_mac.mm content/browser/renderer_host/render_widget_host_view_mac.mm
 +index f4f60732d1eb71c6667437270a800581d6a115ca..d4de3792a560c39fec8dac8f9b3ee5eaebc605b4 100644
 +--- content/browser/renderer_host/render_widget_host_view_mac.mm
@@ -1095,6 +1095,40 @@ index 000000000..4408f6768
 +   GetDocument().GetStyleEngine().ApplyVisionDeficiencyStyle(builder);
 + 
 +   return builder.TakeStyle();
++diff --git third_party/blink/renderer/core/dom/document.cc third_party/blink/renderer/core/dom/document.cc
++index cf1ebce916e6d9facfe9d183ee42ecdb6bb53b36..249c2c103094db57b4d8a5b2d3b15dee9f84d4d5 100644
++--- third_party/blink/renderer/core/dom/document.cc
+++++ third_party/blink/renderer/core/dom/document.cc
++@@ -415,6 +415,8 @@
++ 
++ namespace blink {
++ 
+++CORE_EXPORT gfx::Vector2dF GetViewportSafeAreaOrigin(const Document*);
+++
++ namespace {
++ 
++ constexpr char kSelectName[] = "select";
++@@ -8826,6 +8828,12 @@ void Document::AdjustQuadsForScrollAndAbsoluteZoom(
++ 
++   for (auto& quad : quads)
++     AdjustForAbsoluteZoom::AdjustQuadMaybeExcludingCSSZoom(quad, layout_object);
+++
+++  // Client quads share the content-box origin with CSS left/top. Frame space
+++  // still starts at the widget corner, outside the safe-area border.
+++  const gfx::Vector2dF origin = GetViewportSafeAreaOrigin(this);
+++  for (auto& quad : quads)
+++    quad -= origin;
++ }
++ 
++ void Document::AdjustRectForScrollAndAbsoluteZoom(
++@@ -8836,6 +8844,7 @@ void Document::AdjustRectForScrollAndAbsoluteZoom(
++   }
++ 
++   AdjustForAbsoluteZoom::AdjustRectMaybeExcludingCSSZoom(rect, layout_object);
+++  rect.Offset(-GetViewportSafeAreaOrigin(this));
++ }
++ 
++ void Document::SetForceSynchronousParsingForTesting(bool enabled) {
 +diff --git third_party/blink/renderer/core/dom/element.cc third_party/blink/renderer/core/dom/element.cc
 +index f8376b740289fb19c1b4d54c4a22a5576beede0e..e7421293102a2880e0e4d6bc194687739a829c97 100644
 +--- third_party/blink/renderer/core/dom/element.cc
@@ -1125,6 +1159,86 @@ index 000000000..4408f6768
 +           layout_view->StyleRef());
 +     }
 +   }
++diff --git third_party/blink/renderer/core/dom/tree_scope.cc third_party/blink/renderer/core/dom/tree_scope.cc
++index 811ad9f71144b8e5d8ead4336742ac68e6efde6f..851d9113ebabc6ac5981ba213079a88a5d013a44 100644
++--- third_party/blink/renderer/core/dom/tree_scope.cc
+++++ third_party/blink/renderer/core/dom/tree_scope.cc
++@@ -73,6 +73,8 @@
++ 
++ namespace blink {
++ 
+++CORE_EXPORT gfx::Vector2dF GetViewportSafeAreaOrigin(const Document*);
+++
++ TreeScope::TreeScope(ContainerNode& root_node, Document& document)
++     : document_(&document),
++       root_node_(&root_node),
++@@ -239,6 +241,11 @@ static bool PointInFrameContentIfVisible(Document& document,
++   if (!visible_frame_rect.Contains(gfx::ToRoundedPoint(point_in_frame)))
++     return false;
++ 
+++  // |point_in_frame| is in content-box coordinates. Hit testing is in frame
+++  // coordinates, which start at the widget corner, outside the safe-area
+++  // border. The contains check above uses the content-box size, so add the
+++  // border only after a point has been accepted.
+++  point_in_frame += GetViewportSafeAreaOrigin(&document);
++   point_in_frame.Scale(frame->LayoutZoomFactor());
++   return true;
++ }
++diff --git third_party/blink/renderer/core/events/mouse_event.cc third_party/blink/renderer/core/events/mouse_event.cc
++index 34654868dd7732356a45f3f9ea02c94df2116cd2..bee1a212cb972fb9fc775ef1f536ef8710ae8cf3 100644
++--- third_party/blink/renderer/core/events/mouse_event.cc
+++++ third_party/blink/renderer/core/events/mouse_event.cc
++@@ -49,6 +49,8 @@
++ 
++ namespace blink {
++ 
+++CORE_EXPORT gfx::Vector2dF GetViewportSafeAreaOrigin(const Document*);
+++
++ namespace {
++ 
++ float LayoutZoomFactor(const LocalDOMWindow* local_dom_window) {
++@@ -215,6 +217,9 @@ void MouseEvent::SetCoordinatesFromWebPointerProperties(
++         frame->View()->ConvertFromRootFrame(root_frame_point);
++     inverse_zoom_factor = 1.0f / frame->LayoutZoomFactor();
++     client_point = gfx::ScalePoint(frame_point, inverse_zoom_factor);
+++    // Pointer client coordinates use the same origin as getBoundingClientRect:
+++    // the inside edge of the viewport safe-area border.
+++    client_point -= GetViewportSafeAreaOrigin(frame->GetDocument());
++   }
++ 
++   initializer->setScreenX(screen_point.x());
++diff --git third_party/blink/renderer/core/events/simulated_event_util.cc third_party/blink/renderer/core/events/simulated_event_util.cc
++index 6f2aa9e012f45b4f028adba72d1b42af4765f240..8e8acf5dffb7bf43e4efcb4b38ce8d0eeeb95e70 100644
++--- third_party/blink/renderer/core/events/simulated_event_util.cc
+++++ third_party/blink/renderer/core/events/simulated_event_util.cc
++@@ -25,6 +25,7 @@
++ #include "third_party/blink/renderer/core/layout/layout_box.h"
++ #include "third_party/blink/renderer/core/layout/layout_object.h"
++ #include "third_party/blink/renderer/core/layout/map_coordinates_flags.h"
+++#include "third_party/blink/renderer/core/page/page.h"
++ #include "third_party/blink/renderer/core/pointer_type_names.h"
++ #include "third_party/blink/renderer/platform/geometry/physical_offset.h"
++ #include "third_party/blink/renderer/platform/widget/frame_widget.h"
++@@ -36,6 +37,8 @@
++ 
++ namespace blink {
++ 
+++CORE_EXPORT gfx::Vector2dF GetViewportSafeAreaOrigin(const Document*);
+++
++ namespace {
++ 
++ void PopulateMouseEventInitCoordinates(
++@@ -73,6 +76,10 @@ void PopulateMouseEventInitCoordinates(
++         frame_center_point.x(), layout_object));
++     initializer->setClientY(AdjustForAbsoluteZoom::AdjustInt(
++         frame_center_point.y(), layout_object));
+++    const gfx::Vector2dF origin =
+++        GetViewportSafeAreaOrigin(&node.GetDocument());
+++    initializer->setClientX(initializer->clientX() - origin.x());
+++    initializer->setClientY(initializer->clientY() - origin.y());
++   }
++ }
++ 
 +diff --git third_party/blink/renderer/core/frame/display_cutout_client_impl.cc third_party/blink/renderer/core/frame/display_cutout_client_impl.cc
 +index a87d2ead82bde87c434028b4dc868406c21b719d..61e03b7c0bdbd1e08d2412798856e823f698cb7e 100644
 +--- third_party/blink/renderer/core/frame/display_cutout_client_impl.cc
@@ -1182,7 +1296,7 @@ index 000000000..4408f6768
 +   return IsHorizontalWritingMode() ? size.height : size.width;
 + }
 +diff --git third_party/blink/renderer/core/page/page.cc third_party/blink/renderer/core/page/page.cc
-+index 3b12e2235ded5b10f79eaf1e2dadf669357d558f..96b8bd3cf43c4f308f6d820e4eb2747aa3f931eb 100644
++index 3b12e2235ded5b10f79eaf1e2dadf669357d558f..3e93156ce4d63f0676db2d5115ae5c5618a7e107 100644
 +--- third_party/blink/renderer/core/page/page.cc
 ++++ third_party/blink/renderer/core/page/page.cc
 +@@ -85,6 +85,8 @@
@@ -1194,7 +1308,7 @@ index 000000000..4408f6768
 + #include "third_party/blink/renderer/core/preferences/navigator_preferences.h"
 + #include "third_party/blink/renderer/core/preferences/preference_manager.h"
 + #include "third_party/blink/renderer/core/preferences/preference_overrides.h"
-+@@ -980,31 +982,62 @@ void Page::UpdateSafeAreaInsetWithBrowserControls(
++@@ -980,31 +982,80 @@ void Page::UpdateSafeAreaInsetWithBrowserControls(
 +   }
 + }
 + 
@@ -1216,6 +1330,24 @@ index 000000000..4408f6768
 ++  }
 ++  auto it = GetViewportSafeAreaMap().find(page);
 ++  return it != GetViewportSafeAreaMap().end() ? it->value : gfx::InsetsF();
+++}
+++
+++CORE_EXPORT gfx::Vector2dF GetViewportSafeAreaOrigin(const Document* document) {
+++  if (!document) {
+++    return gfx::Vector2dF();
+++  }
+++  const LayoutView* layout_view = document->GetLayoutView();
+++  if (!layout_view) {
+++    return gfx::Vector2dF();
+++  }
+++  // StyleForViewport writes the safe-area inset as a transparent border on the
+++  // layout viewport. Read that border so the origin matches the border that is
+++  // actually applied, including when fullscreen or printing omits it.
+++  const ComputedStyle* style = layout_view->Style();
+++  if (!style) {
+++    return gfx::Vector2dF();
+++  }
+++  return gfx::Vector2dF(style->BorderLeftWidth(), style->BorderTopWidth());
 ++}
 ++
 + void Page::SetMaxSafeAreaInsets(LocalFrame* setter, gfx::Insets max_safe_area) {
