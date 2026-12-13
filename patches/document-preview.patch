@@ -1,0 +1,308 @@
+diff --git a/include/cef_browser.h b/include/cef_browser.h
+index 1831ac202..1aeec9f95 100644
+--- a/include/cef_browser.h
++++ b/include/cef_browser.h
+@@ -52,6 +52,15 @@
+ class CefBrowserHost;
+ class CefClient;
+ 
++///
++/// Receives JPEG bytes from CefBrowserHost::CaptureDocumentPreview.
++/// |jpeg| is valid only for the duration of the call. A null |jpeg| means the
++/// capture failed.
++///
++typedef void(CEF_CALLBACK* CefDocumentPreviewCallback)(const void* jpeg,
++                                                       size_t jpeg_size,
++                                                       void* user);
++
+ ///
+ /// Class used to represent a browser. When used in the browser process the
+ /// methods of this class may be called on any thread unless otherwise indicated
+@@ -1088,6 +1097,20 @@ class CefBrowserHost : public virtual CefBaseRefCounted {
+   ///
+   /*--cef(added=experimental)--*/
+   virtual void SetAxViewportCollapse(bool enabled) = 0;
++
++  ///
++  /// Paint the whole document and return JPEG bytes through |callback|.
++  /// The paint is WebLocalFrame::CapturePaintPreview, so the live view is not
++  /// resized. |max_width| and |max_height| bound the JPEG; zero uses the
++  /// document size. |quality| is 1..100. |callback| runs on the UI thread, and
++  /// |jpeg| is valid only for that call.
++  ///
++  /*--cef(added=experimental)--*/
++  virtual void CaptureDocumentPreview(int max_width,
++                                      int max_height,
++                                      int quality,
++                                      CefDocumentPreviewCallback callback,
++                                      void* user) = 0;
+ #endif
+ };
+ 
+diff --git a/libcef/browser/browser_host_base.cc b/libcef/browser/browser_host_base.cc
+index c9f84e503..c241e5cc4 100644
+--- a/libcef/browser/browser_host_base.cc
++++ b/libcef/browser/browser_host_base.cc
+@@ -4,7 +4,9 @@
+ 
+ #include "cef/libcef/browser/browser_host_base.h"
+ 
++#include <optional>
+ #include <tuple>
++#include <vector>
+ 
+ #include "base/logging.h"
+ #include "cef/libcef/browser/browser_guest_util.h"
+@@ -976,6 +978,49 @@ cef_runtime_style_t CefBrowserHostBase::GetRuntimeStyle() {
+   return IsAlloyStyle() ? CEF_RUNTIME_STYLE_ALLOY : CEF_RUNTIME_STYLE_CHROME;
+ }
+ 
++void CefBrowserHostBase::CaptureDocumentPreview(
++    int max_width,
++    int max_height,
++    int quality,
++    CefDocumentPreviewCallback callback,
++    void* user) {
++  if (!callback) {
++    return;
++  }
++  if (!CEF_CURRENTLY_ON_UIT()) {
++    CEF_POST_TASK(CEF_UIT,
++                  base::BindOnce(&CefBrowserHostBase::CaptureDocumentPreview,
++                                 this, max_width, max_height, quality, callback,
++                                 user));
++    return;
++  }
++
++  auto* web_contents = GetWebContents();
++  content::RenderFrameHostImpl* frame = nullptr;
++  if (web_contents) {
++    frame = static_cast<content::RenderFrameHostImpl*>(
++        web_contents->GetPrimaryMainFrame());
++  }
++  blink::mojom::LocalMainFrame* main =
++      frame ? frame->GetAssociatedLocalMainFrame() : nullptr;
++  if (!main) {
++    callback(nullptr, 0, user);
++    return;
++  }
++  main->CaptureDocumentPreview(
++      max_width, max_height, quality,
++      base::BindOnce(
++          [](CefDocumentPreviewCallback callback, void* user,
++             const std::optional<std::vector<uint8_t>>& jpeg) {
++            if (!jpeg || jpeg->empty()) {
++              callback(nullptr, 0, user);
++              return;
++            }
++            callback(jpeg->data(), jpeg->size(), user);
++          },
++          callback, user));
++}
++
+ void CefBrowserHostBase::SetAxViewportCollapse(bool enabled) {
+   if (!CEF_CURRENTLY_ON_UIT()) {
+     CEF_POST_TASK(CEF_UIT,
+diff --git a/libcef/browser/browser_host_base.h b/libcef/browser/browser_host_base.h
+index f984a1542..18b3ee15a 100644
+--- a/libcef/browser/browser_host_base.h
++++ b/libcef/browser/browser_host_base.h
+@@ -280,6 +280,11 @@ class CefBrowserHostBase : public CefBrowserHost,
+   bool IsRenderProcessUnresponsive() override;
+   cef_runtime_style_t GetRuntimeStyle() override;
+   void SetAxViewportCollapse(bool enabled) override;
++  void CaptureDocumentPreview(int max_width,
++                              int max_height,
++                              int quality,
++                              CefDocumentPreviewCallback callback,
++                              void* user) override;
+ 
+   // CefBrowser methods:
+   bool IsValid() override;
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 78673dcd3..30765da03 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -896,5 +896,9 @@ patches = [
+   },
+   {
+     'name': 'blink_safe_area_viewport',
++  },
++  {
++    # Paint a whole-document JPEG without resizing the widget.
++    'name': 'blink_document_preview',
+   }
+ ]
+diff --git a/patch/patches/blink_document_preview.patch b/patch/patches/blink_document_preview.patch
+new file mode 100644
+index 000000000..a1e817d0f
+--- /dev/null
++++ b/patch/patches/blink_document_preview.patch
+@@ -0,0 +1,167 @@
++diff --git third_party/blink/public/mojom/frame/frame.mojom third_party/blink/public/mojom/frame/frame.mojom
++index 03a9c1962498bffa6482276a95c3ea16fe01d5c1..3f67d4412a87e0f5139192cb2c628b18c68e1057 100644
++--- third_party/blink/public/mojom/frame/frame.mojom
+++++ third_party/blink/public/mojom/frame/frame.mojom
++@@ -1321,6 +1321,13 @@ interface LocalMainFrame {
++   // Get width and height of the whole page content from the main frame.
++   GetFullPageSize() => (gfx.mojom.Size full_page_size);
++ 
+++  // Paint the whole document with WebLocalFrame::CapturePaintPreview and
+++  // return a JPEG. The widget is not resized. The recording is rasterized to
+++  // fit max_width and max_height; zero uses the document size. quality is
+++  // 1..100. jpeg is null when capture fails.
+++  CaptureDocumentPreview(int32 max_width, int32 max_height, int32 quality)
+++      => (array<uint8>? jpeg);
+++
++   // Tells the renderer to focus the first (last if reverse is true) focusable
++   // node.
++   SetInitialFocus(bool reverse);
++diff --git third_party/blink/renderer/core/frame/local_frame_mojo_handler.cc third_party/blink/renderer/core/frame/local_frame_mojo_handler.cc
++index 01aa34662bb5a46c8ad1344ae10540d65187409d..1bf977f5c87efbb09a14dbabe336b93fe37749ba 100644
++--- third_party/blink/renderer/core/frame/local_frame_mojo_handler.cc
+++++ third_party/blink/renderer/core/frame/local_frame_mojo_handler.cc
++@@ -4,6 +4,10 @@
++ 
++ #include "third_party/blink/renderer/core/frame/local_frame_mojo_handler.h"
++ 
+++#include <algorithm>
+++#include <cmath>
+++#include <optional>
+++
++ #include "base/metrics/histogram_functions.h"
++ #include "base/numerics/safe_conversions.h"
++ #include "base/time/time.h"
++@@ -27,7 +31,17 @@
++ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
++ #include "third_party/blink/public/platform/interface_registry.h"
++ #include "third_party/blink/public/platform/platform.h"
+++#include "cc/paint/paint_recorder.h"
+++#include "components/paint_preview/common/paint_preview_tracker.h"
++ #include "third_party/blink/public/web/web_local_frame.h"
+++#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"
+++#include "third_party/skia/include/core/SkBitmap.h"
+++#include "third_party/skia/include/core/SkCanvas.h"
+++#include "third_party/skia/include/core/SkColor.h"
+++#include "third_party/skia/include/core/SkData.h"
+++#include "third_party/skia/include/core/SkImage.h"
+++#include "third_party/skia/include/core/SkImageInfo.h"
+++#include "third_party/skia/include/encode/SkJpegEncoder.h"
++ #include "third_party/blink/public/web/web_local_frame_client.h"
++ #include "third_party/blink/public/web/web_plugin.h"
++ #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
++@@ -1303,6 +1317,98 @@ void LocalFrameMojoHandler::GetFullPageSize(
++       gfx::Size(css_full_page_size.width(), css_full_page_size.height()));
++ }
++ 
+++void LocalFrameMojoHandler::CaptureDocumentPreview(
+++    int32_t max_width,
+++    int32_t max_height,
+++    int32_t quality,
+++    mojom::blink::LocalMainFrame::CaptureDocumentPreviewCallback callback) {
+++  auto fail = [&callback]() { std::move(callback).Run(std::nullopt); };
+++  if (!frame_) {
+++    fail();
+++    return;
+++  }
+++  WebLocalFrameImpl* web_frame = WebLocalFrameImpl::FromFrame(frame_.Get());
+++  if (!web_frame) {
+++    fail();
+++    return;
+++  }
+++  gfx::Size document = web_frame->DocumentSize();
+++  if (document.IsEmpty()) {
+++    fail();
+++    return;
+++  }
+++
+++  // The recording is the document's own size. The JPEG is a smaller raster of
+++  // that recording, so the on-screen view is left alone.
+++  constexpr int kMaxEdge = 65536;
+++  int source_width = std::min(document.width(), kMaxEdge);
+++  int source_height = std::min(document.height(), kMaxEdge);
+++  if (max_width < 1)
+++    max_width = source_width;
+++  if (max_height < 1)
+++    max_height = source_height;
+++  if (quality < 1)
+++    quality = 60;
+++  if (quality > 100)
+++    quality = 100;
+++  double scale = std::min(1.0, static_cast<double>(max_width) / source_width);
+++  scale = std::min(scale, static_cast<double>(max_height) / source_height);
+++  if (!(scale > 0.0)) {
+++    fail();
+++    return;
+++  }
+++  int out_width = std::max(1, static_cast<int>(std::lround(source_width * scale)));
+++  int out_height =
+++      std::max(1, static_cast<int>(std::lround(source_height * scale)));
+++  constexpr int64_t kMaxPixels = 8 * 1024 * 1024;
+++  if (static_cast<int64_t>(out_width) * out_height > kMaxPixels) {
+++    fail();
+++    return;
+++  }
+++
+++  cc::PaintRecorder recorder;
+++  cc::PaintCanvas* canvas = recorder.beginRecording();
+++  paint_preview::PaintPreviewTracker tracker(base::UnguessableToken::Create(),
+++                                             web_frame->GetEmbeddingToken(),
+++                                             true);
+++  canvas->save();
+++  canvas->SetPaintPreviewTracker(&tracker);
+++  gfx::Rect bounds(0, 0, source_width, source_height);
+++  bool painted = web_frame->CapturePaintPreview(
+++      bounds, canvas, /*include_linked_destinations=*/false,
+++      /*skip_accelerated_content=*/true, /*allow_scrollbars=*/false);
+++  canvas->restore();
+++  cc::PaintRecord record = recorder.finishRecordingAsPicture();
+++  if (!painted) {
+++    fail();
+++    return;
+++  }
+++
+++  SkBitmap bitmap;
+++  bitmap.allocPixels(
+++      SkImageInfo::MakeN32(out_width, out_height, kOpaque_SkAlphaType));
+++  if (!bitmap.getPixels()) {
+++    fail();
+++    return;
+++  }
+++  SkCanvas raster(bitmap);
+++  raster.clear(SK_ColorWHITE);
+++  raster.scale(static_cast<SkScalar>(scale), static_cast<SkScalar>(scale));
+++  record.Playback(&raster);
+++
+++  sk_sp<SkImage> image = SkImages::RasterFromBitmap(bitmap);
+++  SkJpegEncoder::Options options;
+++  options.fQuality = quality;
+++  sk_sp<SkData> encoded = SkJpegEncoder::Encode(nullptr, image.get(), options);
+++  if (!encoded || encoded->size() < 3) {
+++    fail();
+++    return;
+++  }
+++  Vector<uint8_t> bytes;
+++  bytes.Append(static_cast<const uint8_t*>(encoded->data()), encoded->size());
+++  std::move(callback).Run(std::optional<Vector<uint8_t>>(std::move(bytes)));
+++}
+++
++ void LocalFrameMojoHandler::PluginActionAt(
++     const gfx::Point& location,
++     mojom::blink::PluginActionType action) {
++diff --git third_party/blink/renderer/core/frame/local_frame_mojo_handler.h third_party/blink/renderer/core/frame/local_frame_mojo_handler.h
++index 77567fc04bf7b109ff64f6730dd950ea14144201..5108cc074899dfd1d2774ab8c337a5683bd0a287 100644
++--- third_party/blink/renderer/core/frame/local_frame_mojo_handler.h
+++++ third_party/blink/renderer/core/frame/local_frame_mojo_handler.h
++@@ -259,6 +259,12 @@ class LocalFrameMojoHandler
++       mojom::blink::LocalMainFrame::ClosePageCallback callback) override;
++   void GetFullPageSize(
++       mojom::blink::LocalMainFrame::GetFullPageSizeCallback callback) override;
+++  void CaptureDocumentPreview(
+++      int32_t max_width,
+++      int32_t max_height,
+++      int32_t quality,
+++      mojom::blink::LocalMainFrame::CaptureDocumentPreviewCallback callback)
+++      override;
++   void PluginActionAt(const gfx::Point& location,
++                       mojom::blink::PluginActionType action) override;
++   void SetInitialFocus(bool reverse) override;

@@ -54,10 +54,15 @@ if ! patch -d /cef-build/chromium/src/cef -p1 --forward --batch \
   grep -q SetViewportCutout \
     /cef-build/chromium/src/cef/include/views/cef_panel.h
 fi
+if ! patch -d /cef-build/chromium/src/cef -p1 --forward --batch \
+  < /cef-repo/patches/document-preview.patch; then
+  grep -q CaptureDocumentPreview \
+    /cef-build/chromium/src/cef/include/cef_browser.h
+fi
 python3 /cef-build/chromium/src/cef/tools/version_manager.py -c --force-update
 (
   cd /cef-build/chromium/src/cef
-  python3 tools/patch_updater.py --patch webkit_move_pip --patch blink_safe_area_viewport
+  python3 tools/patch_updater.py --patch webkit_move_pip --patch blink_safe_area_viewport --patch blink_document_preview
   python3 tools/gclient_hook.py
 )
 

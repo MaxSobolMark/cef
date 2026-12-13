@@ -9,6 +9,8 @@ The default build is CEF 150.0.22 (`c1a097e`), the commit Nyxt compiles against.
 `CefBrowserView::SetCornerRadius`, `CefBrowserView::SetBackgroundBlur`,
 `CefBrowserView::SetSafeAreaInsets`, `CefPanel::ClearLayout`, and
 `CefPanel::SetViewportCutout` before the release archive is compiled.
+`patches/document-preview.patch` adds `CefBrowserHost::CaptureDocumentPreview`,
+which paints a whole-document JPEG without resizing the live view.
 
 Build the same archive on this machine with `scripts/build-linux.sh`. It runs
 the workflow steps in an Ubuntu 24.04 container and publishes the release.

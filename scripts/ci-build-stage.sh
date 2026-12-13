@@ -181,12 +181,17 @@ if ! patch -d "$build_dir/chromium/src/cef" -p1 --forward --batch \
   grep -q SetViewportCutout \
     "$build_dir/chromium/src/cef/include/views/cef_panel.h"
 fi
+if ! patch -d "$build_dir/chromium/src/cef" -p1 --forward --batch \
+  < "$repo_root/patches/document-preview.patch"; then
+  grep -q CaptureDocumentPreview \
+    "$build_dir/chromium/src/cef/include/cef_browser.h"
+fi
 python3 "$build_dir/chromium/src/cef/tools/version_manager.py" -c --force-update
 
 # Generate CEF wrapper sources, apply CEF patches to Chromium, and generate GN files.
 (
   cd "$build_dir/chromium/src/cef"
-  python3 tools/patch_updater.py --patch webkit_move_pip --patch blink_safe_area_viewport
+  python3 tools/patch_updater.py --patch webkit_move_pip --patch blink_safe_area_viewport --patch blink_document_preview
   python3 tools/gclient_hook.py
 )
 rm -rf "$build_dir/chromium/src/out/Debug_GN_"*
