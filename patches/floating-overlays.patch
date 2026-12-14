@@ -990,10 +990,10 @@ index 036a0ddc3..78673dcd3 100644
  ]
 diff --git a/patch/patches/blink_safe_area_viewport.patch b/patch/patches/blink_safe_area_viewport.patch
 new file mode 100644
-index 000000000..a3038671fa68c5b03ada8f0418c00238d3e0f335
+index 000000000..c04f80f08055effa039ea17d83830f7cddf97de3
 --- /dev/null
 +++ b/patch/patches/blink_safe_area_viewport.patch
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,423 @@
 +diff --git content/browser/renderer_host/render_widget_host_view_mac.mm content/browser/renderer_host/render_widget_host_view_mac.mm
 +index f4f60732d1eb71c6667437270a800581d6a115ca..d4de3792a560c39fec8dac8f9b3ee5eaebc605b4 100644
 +--- content/browser/renderer_host/render_widget_host_view_mac.mm
@@ -1185,7 +1185,7 @@ index 000000000..a3038671fa68c5b03ada8f0418c00238d3e0f335
 +   return true;
 + }
 +diff --git third_party/blink/renderer/core/events/mouse_event.cc third_party/blink/renderer/core/events/mouse_event.cc
-+index 34654868dd7732356a45f3f9ea02c94df2116cd2..bee1a212cb972fb9fc775ef1f536ef8710ae8cf3 100644
++index 34654868dd7732356a45f3f9ea02c94df2116cd2..96a4b718be423da5c4e363d25e4011891a2201dd 100644
 +--- third_party/blink/renderer/core/events/mouse_event.cc
 ++++ third_party/blink/renderer/core/events/mouse_event.cc
 +@@ -49,6 +49,8 @@
@@ -1197,7 +1197,26 @@ index 000000000..a3038671fa68c5b03ada8f0418c00238d3e0f335
 + namespace {
 + 
 + float LayoutZoomFactor(const LocalDOMWindow* local_dom_window) {
-+@@ -215,6 +217,9 @@ void MouseEvent::SetCoordinatesFromWebPointerProperties(
++@@ -182,7 +184,17 @@ void MouseEvent::InitCoordinates(const double client_x,
++     }
++   }
++ 
++-  // absolute_location_ is not an API value. It's in layout space.
+++  // absolute_location_ is not an API value. It's in layout space, which
+++  // starts at the widget corner. Client coordinates start inside the viewport
+++  // safe-area border, so put that border back before scaling. Hit testing and
+++  // the context menu position use this point.
+++  const LocalDOMWindow* coordinate_window =
+++      local_dom_window ? local_dom_window : fallback_dom_window;
+++  if (coordinate_window) {
+++    if (LocalFrame* frame = coordinate_window->GetFrame()) {
+++      absolute_location_ += GetViewportSafeAreaOrigin(frame->GetDocument());
+++    }
+++  }
++   absolute_location_.Scale(zoom_factor);
++ 
++   // Correct values of the following are computed lazily, see
++@@ -215,6 +227,9 @@ void MouseEvent::SetCoordinatesFromWebPointerProperties(
 +         frame->View()->ConvertFromRootFrame(root_frame_point);
 +     inverse_zoom_factor = 1.0f / frame->LayoutZoomFactor();
 +     client_point = gfx::ScalePoint(frame_point, inverse_zoom_factor);
