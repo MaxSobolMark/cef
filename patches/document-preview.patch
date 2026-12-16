@@ -1,5 +1,5 @@
 diff --git a/include/cef_browser.h b/include/cef_browser.h
-index 1831ac202..1aeec9f95 100644
+index 1831ac202..f1232849a 100644
 --- a/include/cef_browser.h
 +++ b/include/cef_browser.h
 @@ -52,6 +52,15 @@
@@ -7,12 +7,12 @@ index 1831ac202..1aeec9f95 100644
  class CefClient;
  
 +///
-+/// Receives JPEG bytes from CefBrowserHost::CaptureDocumentPreview.
-+/// |jpeg| is valid only for the duration of the call. A null |jpeg| means the
++/// Receives lossy WebP bytes from CefBrowserHost::CaptureDocumentPreview.
++/// |webp| is valid only for the duration of the call. A null |webp| means the
 +/// capture failed.
 +///
-+typedef void(CEF_CALLBACK* CefDocumentPreviewCallback)(const void* jpeg,
-+                                                       size_t jpeg_size,
++typedef void(CEF_CALLBACK* CefDocumentPreviewCallback)(const void* webp,
++                                                       size_t webp_size,
 +                                                       void* user);
 +
  ///
@@ -24,11 +24,11 @@ index 1831ac202..1aeec9f95 100644
    virtual void SetAxViewportCollapse(bool enabled) = 0;
 +
 +  ///
-+  /// Paint the whole document and return JPEG bytes through |callback|.
++  /// Paint the whole document and return lossy WebP bytes through |callback|.
 +  /// The paint is WebLocalFrame::CapturePaintPreview, so the live view is not
-+  /// resized. |max_width| and |max_height| bound the JPEG; zero uses the
++  /// resized. |max_width| and |max_height| bound the WebP; zero uses the
 +  /// document size. |quality| is 1..100. |callback| runs on the UI thread, and
-+  /// |jpeg| is valid only for that call.
++  /// |webp| is valid only for that call.
 +  ///
 +  /*--cef(added=experimental)--*/
 +  virtual void CaptureDocumentPreview(int max_width,
@@ -120,7 +120,7 @@ index f984a1542..18b3ee15a 100644
    // CefBrowser methods:
    bool IsValid() override;
 diff --git a/patch/patch.cfg b/patch/patch.cfg
-index 78673dcd3..30765da03 100644
+index 78673dcd3..1715c26ef 100644
 --- a/patch/patch.cfg
 +++ b/patch/patch.cfg
 @@ -896,5 +896,9 @@ patches = [
@@ -129,16 +129,16 @@ index 78673dcd3..30765da03 100644
      'name': 'blink_safe_area_viewport',
 +  },
 +  {
-+    # Paint a whole-document JPEG without resizing the widget.
++    # Paint a whole-document lossy WebP without resizing the widget.
 +    'name': 'blink_document_preview',
    }
  ]
 diff --git a/patch/patches/blink_document_preview.patch b/patch/patches/blink_document_preview.patch
 new file mode 100644
-index 000000000..a1e817d0f
+index 000000000..96030c088
 --- /dev/null
 +++ b/patch/patches/blink_document_preview.patch
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,193 @@
 +diff --git third_party/blink/public/mojom/frame/frame.mojom third_party/blink/public/mojom/frame/frame.mojom
 +index 03a9c1962498bffa6482276a95c3ea16fe01d5c1..3f67d4412a87e0f5139192cb2c628b18c68e1057 100644
 +--- third_party/blink/public/mojom/frame/frame.mojom
@@ -148,11 +148,11 @@ index 000000000..a1e817d0f
 +   GetFullPageSize() => (gfx.mojom.Size full_page_size);
 + 
 ++  // Paint the whole document with WebLocalFrame::CapturePaintPreview and
-++  // return a JPEG. The widget is not resized. The recording is rasterized to
-++  // fit max_width and max_height; zero uses the document size. quality is
-++  // 1..100. jpeg is null when capture fails.
+++  // return a lossy WebP. The widget is not resized. The recording is
+++  // rasterized to fit max_width and max_height; zero uses the document size.
+++  // quality is 1..100. webp is null when capture fails.
 ++  CaptureDocumentPreview(int32 max_width, int32 max_height, int32 quality)
-++      => (array<uint8>? jpeg);
+++      => (array<uint8>? webp);
 ++
 +   // Tells the renderer to focus the first (last if reverse is true) focusable
 +   // node.
@@ -180,13 +180,14 @@ index 000000000..a1e817d0f
 ++#include "components/paint_preview/common/paint_preview_tracker.h"
 + #include "third_party/blink/public/web/web_local_frame.h"
 ++#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"
+++#include "third_party/blink/renderer/core/layout/layout_view.h"
 ++#include "third_party/skia/include/core/SkBitmap.h"
 ++#include "third_party/skia/include/core/SkCanvas.h"
 ++#include "third_party/skia/include/core/SkColor.h"
 ++#include "third_party/skia/include/core/SkData.h"
 ++#include "third_party/skia/include/core/SkImage.h"
 ++#include "third_party/skia/include/core/SkImageInfo.h"
-++#include "third_party/skia/include/encode/SkJpegEncoder.h"
+++#include "third_party/skia/include/encode/SkWebpEncoder.h"
 + #include "third_party/blink/public/web/web_local_frame_client.h"
 + #include "third_party/blink/public/web/web_plugin.h"
 + #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
@@ -215,32 +216,29 @@ index 000000000..a1e817d0f
 ++    return;
 ++  }
 ++
-++  // The recording is the document's own size. The JPEG is a smaller raster of
+++  // The recording is the document's own size. The WebP is a smaller raster of
 ++  // that recording, so the on-screen view is left alone.
 ++  constexpr int kMaxEdge = 65536;
 ++  int source_width = std::min(document.width(), kMaxEdge);
 ++  int source_height = std::min(document.height(), kMaxEdge);
-++  if (max_width < 1)
-++    max_width = source_width;
-++  if (max_height < 1)
-++    max_height = source_height;
 ++  if (quality < 1)
-++    quality = 60;
+++    quality = 80;
 ++  if (quality > 100)
 ++    quality = 100;
-++  double scale = std::min(1.0, static_cast<double>(max_width) / source_width);
-++  scale = std::min(scale, static_cast<double>(max_height) / source_height);
-++  if (!(scale > 0.0)) {
-++    fail();
-++    return;
-++  }
-++  int out_width = std::max(1, static_cast<int>(std::lround(source_width * scale)));
-++  int out_height =
-++      std::max(1, static_cast<int>(std::lround(source_height * scale)));
-++  constexpr int64_t kMaxPixels = 8 * 1024 * 1024;
-++  if (static_cast<int64_t>(out_width) * out_height > kMaxPixels) {
-++    fail();
-++    return;
+++
+++  // Frame paint coordinates start at the widget corner, outside the
+++  // safe-area border. That border is the empty strip beside a side panel.
+++  // DocumentSize() is the scrollable content, so shift the capture origin to
+++  // the inside edge of the border instead of shrinking the page.
+++  int origin_x = 0;
+++  int origin_y = 0;
+++  if (Document* document_for_border = frame_->GetDocument()) {
+++    if (const LayoutView* layout_view = document_for_border->GetLayoutView()) {
+++      if (const ComputedStyle* style = layout_view->Style()) {
+++        origin_x = std::max(0, style->BorderLeftWidth());
+++        origin_y = std::max(0, style->BorderTopWidth());
+++      }
+++    }
 ++  }
 ++
 ++  cc::PaintRecorder recorder;
@@ -250,13 +248,33 @@ index 000000000..a1e817d0f
 ++                                             true);
 ++  canvas->save();
 ++  canvas->SetPaintPreviewTracker(&tracker);
-++  gfx::Rect bounds(0, 0, source_width, source_height);
+++  gfx::Rect bounds(origin_x, origin_y, source_width, source_height);
 ++  bool painted = web_frame->CapturePaintPreview(
 ++      bounds, canvas, /*include_linked_destinations=*/false,
 ++      /*skip_accelerated_content=*/true, /*allow_scrollbars=*/false);
 ++  canvas->restore();
 ++  cc::PaintRecord record = recorder.finishRecordingAsPicture();
 ++  if (!painted) {
+++    fail();
+++    return;
+++  }
+++
+++  if (max_width < 1)
+++    max_width = source_width;
+++  if (max_height < 1)
+++    max_height = source_height;
+++  double scale = std::min(1.0, static_cast<double>(max_width) / source_width);
+++  scale = std::min(scale, static_cast<double>(max_height) / source_height);
+++  if (!(scale > 0.0)) {
+++    fail();
+++    return;
+++  }
+++  int out_width =
+++      std::max(1, static_cast<int>(std::lround(source_width * scale)));
+++  int out_height =
+++      std::max(1, static_cast<int>(std::lround(source_height * scale)));
+++  constexpr int64_t kMaxPixels = 8 * 1024 * 1024;
+++  if (static_cast<int64_t>(out_width) * out_height > kMaxPixels) {
 ++    fail();
 ++    return;
 ++  }
@@ -270,14 +288,22 @@ index 000000000..a1e817d0f
 ++  }
 ++  SkCanvas raster(bitmap);
 ++  raster.clear(SK_ColorWHITE);
+++  // The recording is in frame coordinates, which start outside the safe-area
+++  // border. Skia applies the latest transform to the geometry first, so
+++  // translate in document pixels, then scale.
 ++  raster.scale(static_cast<SkScalar>(scale), static_cast<SkScalar>(scale));
+++  raster.translate(static_cast<SkScalar>(-origin_x),
+++                   static_cast<SkScalar>(-origin_y));
 ++  record.Playback(&raster);
 ++
 ++  sk_sp<SkImage> image = SkImages::RasterFromBitmap(bitmap);
-++  SkJpegEncoder::Options options;
-++  options.fQuality = quality;
-++  sk_sp<SkData> encoded = SkJpegEncoder::Encode(nullptr, image.get(), options);
-++  if (!encoded || encoded->size() < 3) {
+++  SkWebpEncoder::Options options;
+++  options.fCompression = SkWebpEncoder::Compression::kLossy;
+++  options.fQuality = static_cast<float>(quality);
+++  sk_sp<SkData> encoded = SkWebpEncoder::Encode(nullptr, image.get(), options);
+++  // A WebP file is a RIFF container. Twelve bytes covers the RIFF size and
+++  // the "WEBP" tag, so a shorter buffer is not an image.
+++  if (!encoded || encoded->size() < 12) {
 ++    fail();
 ++    return;
 ++  }
