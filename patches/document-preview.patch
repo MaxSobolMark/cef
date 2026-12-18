@@ -138,18 +138,19 @@ new file mode 100644
 index 000000000..96030c088
 --- /dev/null
 +++ b/patch/patches/blink_document_preview.patch
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,386 @@
 +diff --git third_party/blink/public/mojom/frame/frame.mojom third_party/blink/public/mojom/frame/frame.mojom
 +index 03a9c1962498bffa6482276a95c3ea16fe01d5c1..3f67d4412a87e0f5139192cb2c628b18c68e1057 100644
 +--- third_party/blink/public/mojom/frame/frame.mojom
 ++++ third_party/blink/public/mojom/frame/frame.mojom
-+@@ -1321,6 +1321,13 @@ interface LocalMainFrame {
++@@ -1321,6 +1321,14 @@ interface LocalMainFrame {
 +   // Get width and height of the whole page content from the main frame.
 +   GetFullPageSize() => (gfx.mojom.Size full_page_size);
 + 
-++  // Paint the whole document with WebLocalFrame::CapturePaintPreview and
-++  // return a lossy WebP. The widget is not resized. The recording is
-++  // rasterized to fit max_width and max_height; zero uses the document size.
+++  // Paint the document in strips and return a lossy WebP. Each strip
+++  // unlocks the content-visibility sections it covers, then returns to the
+++  // message loop so input can run. The widget is not resized. The bitmap is
+++  // scaled to fit max_width and max_height; zero uses the document size.
 ++  // quality is 1..100. webp is null when capture fails.
 ++  CaptureDocumentPreview(int32 max_width, int32 max_height, int32 quality)
 ++      => (array<uint8>? webp);
@@ -172,12 +173,21 @@ index 000000000..96030c088
 + #include "base/metrics/histogram_functions.h"
 + #include "base/numerics/safe_conversions.h"
 + #include "base/time/time.h"
-+@@ -27,7 +31,17 @@
++@@ -27,7 +31,27 @@
 + #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
 + #include "third_party/blink/public/platform/interface_registry.h"
 + #include "third_party/blink/public/platform/platform.h"
 ++#include "cc/paint/paint_recorder.h"
 ++#include "components/paint_preview/common/paint_preview_tracker.h"
+++#include "third_party/blink/renderer/core/frame/local_frame_view.h"
+++#include "third_party/blink/renderer/core/paint/paint_flags.h"
+++#include "third_party/blink/renderer/platform/graphics/paint/cull_rect.h"
+++#include "third_party/blink/renderer/platform/graphics/paint/paint_record_builder.h"
+++#include "third_party/blink/public/platform/task_type.h"
+++#include "third_party/blink/renderer/core/display_lock/display_lock_context.h"
+++#include "third_party/blink/renderer/core/dom/element.h"
+++#include "third_party/blink/renderer/core/frame/settings.h"
+++#include "third_party/blink/renderer/core/layout/layout_box.h"
 + #include "third_party/blink/public/web/web_local_frame.h"
 ++#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"
 ++#include "third_party/blink/renderer/core/layout/layout_view.h"
@@ -191,10 +201,251 @@ index 000000000..96030c088
 + #include "third_party/blink/public/web/web_local_frame_client.h"
 + #include "third_party/blink/public/web/web_plugin.h"
 + #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
-+@@ -1303,6 +1317,98 @@ void LocalFrameMojoHandler::GetFullPageSize(
++@@ -1303,6 +1317,306 @@ void LocalFrameMojoHandler::GetFullPageSize(
 +       gfx::Size(css_full_page_size.width(), css_full_page_size.height()));
 + }
 + 
+++class DocumentPreviewJob final : public GarbageCollected<DocumentPreviewJob> {
+++ public:
+++  DocumentPreviewJob(
+++      LocalFrame* frame,
+++      mojom::blink::LocalMainFrame::CaptureDocumentPreviewCallback callback,
+++      int origin_x,
+++      int origin_y,
+++      int source_width,
+++      int source_height,
+++      double scale,
+++      int quality)
+++      : frame_(frame),
+++        callback_(std::move(callback)),
+++        origin_x_(origin_x),
+++        origin_y_(origin_y),
+++        source_width_(source_width),
+++        source_height_(source_height),
+++        scale_(scale),
+++        quality_(quality) {}
+++
+++  void Trace(Visitor* visitor) const {
+++    visitor->Trace(frame_);
+++    visitor->Trace(locks_);
+++    visitor->Trace(elements_);
+++  }
+++
+++  void Start() {
+++    int out_width = std::max(1, static_cast<int>(std::lround(source_width_ * scale_)));
+++    int out_height = std::max(1, static_cast<int>(std::lround(source_height_ * scale_)));
+++    constexpr int64_t kMaxPixels = 8 * 1024 * 1024;
+++    if (static_cast<int64_t>(out_width) * out_height > kMaxPixels) {
+++      Fail();
+++      return;
+++    }
+++    bitmap_.allocPixels(SkImageInfo::MakeN32(out_width, out_height, kOpaque_SkAlphaType));
+++    if (!bitmap_.getPixels()) {
+++      Fail();
+++      return;
+++    }
+++    bitmap_.eraseColor(SK_ColorWHITE);
+++    Prepare();
+++    if (PaintBand())
+++      Schedule();
+++  }
+++
+++  void Run() {
+++    if (PaintBand())
+++      Schedule();
+++  }
+++
+++ private:
+++  // Locked boxes have no absolute position until they are unlocked. Stack
+++  // their border-box heights in tree order; that is the document position
+++  // used to paint each strip.
+++  void Prepare() {
+++    if (!frame_ || !frame_->GetDocument() || !frame_->View())
+++      return;
+++    frame_->View()->UpdateLifecycleToLayoutClean(DocumentUpdateReason::kDisplayLock);
+++    Document* document = frame_->GetDocument();
+++    int y = 0;
+++    for (Element* element = ElementTraversal::FirstWithin(*document); element;
+++         element = ElementTraversal::Next(*element, document)) {
+++      DisplayLockContext* lock = element->GetDisplayLockContext();
+++      if (!lock || !lock->IsAuto())
+++        continue;
+++      LayoutBox* box = element->GetLayoutBox();
+++      if (!box)
+++        continue;
+++      int height = box->StitchedSize().height.Round();
+++      if (height < 1)
+++        continue;
+++      locks_.push_back(lock);
+++      elements_.push_back(element);
+++      tops_.push_back(y);
+++      bottoms_.push_back(std::min(source_height_, y + height));
+++      y += height;
+++      if (y >= source_height_)
+++        break;
+++    }
+++  }
+++
+++  bool PaintBand() {
+++    if (!callback_)
+++      return false;
+++    if (!frame_ || !frame_->GetDocument() || !frame_->View()) {
+++      Fail();
+++      return false;
+++    }
+++    if (index_ >= locks_.size() && y_ >= source_height_) {
+++      Finish();
+++      return false;
+++    }
+++    if (bands_ > 20000) {
+++      Finish();
+++      return false;
+++    }
+++
+++    int next_y = std::min(source_height_, y_ + 1024);
+++    DisplayLockContext* unlocked = nullptr;
+++    Element* unlocked_element = nullptr;
+++    if (index_ < locks_.size()) {
+++      int top = tops_[index_];
+++      int bottom = bottoms_[index_];
+++      if (top > y_) {
+++        next_y = std::min(next_y, top);
+++      } else {
+++        DisplayLockContext* lock = locks_[index_];
+++        unlocked_element = elements_[index_];
+++        if (lock && lock->IsLocked()) {
+++          lock->SetShouldUnlockAutoForPrint(true);
+++          unlocked = lock;
+++        }
+++        next_y = std::max(bottom, y_ + 1);
+++        ++index_;
+++      }
+++    }
+++    if (next_y <= y_)
+++      next_y = std::min(source_height_, y_ + 1);
+++    next_y = std::min(source_height_, next_y);
+++
+++    // The layout view clips paint to the viewport unless this is cleared.
+++    // Paint preview clears it by unlocking every content-visibility section.
+++    // This setting clears the clip for one strip only.
+++    Settings* settings = frame_->GetSettings();
+++    const bool saved_clips =
+++        settings ? settings->GetMainFrameClipsContent() : true;
+++    if (settings)
+++      settings->SetMainFrameClipsContent(false);
+++
+++    LocalFrameView* view = frame_->View();
+++    Document* document = frame_->GetDocument();
+++    view->UpdateAllLifecyclePhasesExceptPaint(DocumentUpdateReason::kPrinting);
+++
+++    gfx::Rect cull(origin_x_, origin_y_ + y_, source_width_,
+++                   std::max(1, next_y - y_));
+++    if (unlocked_element) {
+++      if (LayoutBox* box = unlocked_element->GetLayoutBox()) {
+++        gfx::Rect absolute = box->AbsoluteBoundingBoxRect();
+++        if (!absolute.IsEmpty())
+++          cull = absolute;
+++      }
+++    }
+++    cull.Intersect(
+++        gfx::Rect(origin_x_, origin_y_, source_width_, source_height_));
+++    if (cull.IsEmpty()) {
+++      cull = gfx::Rect(origin_x_, origin_y_ + y_, source_width_,
+++                       std::max(1, next_y - y_));
+++    }
+++
+++    PaintRecordBuilder builder;
+++    view->PaintOutsideOfLifecycle(builder.Context(),
+++                                  PaintFlag::kOmitCompositingInfo,
+++                                  CullRect(cull));
+++    if (LayoutView* layout_view = document->GetLayoutView()) {
+++      PropertyTreeStateOrAlias state =
+++          layout_view->FirstFragment().ContentsProperties();
+++      cc::PaintRecorder recorder;
+++      cc::PaintCanvas* canvas = recorder.beginRecording();
+++      canvas->drawPicture(builder.EndRecording(state.Unalias()));
+++      cc::PaintRecord record = recorder.finishRecordingAsPicture();
+++      SkCanvas raster(bitmap_);
+++      raster.save();
+++      raster.scale(static_cast<SkScalar>(scale_),
+++                   static_cast<SkScalar>(scale_));
+++      raster.translate(static_cast<SkScalar>(-origin_x_),
+++                       static_cast<SkScalar>(-origin_y_));
+++      raster.clipRect(SkRect::MakeXYWH(static_cast<SkScalar>(cull.x()),
+++                                       static_cast<SkScalar>(cull.y()),
+++                                       static_cast<SkScalar>(cull.width()),
+++                                       static_cast<SkScalar>(cull.height())),
+++                      false);
+++      record.Playback(&raster);
+++      raster.restore();
+++    }
+++
+++    if (unlocked)
+++      unlocked->SetShouldUnlockAutoForPrint(false);
+++    if (settings)
+++      settings->SetMainFrameClipsContent(saved_clips);
+++    view->UpdateAllLifecyclePhasesExceptPaint(DocumentUpdateReason::kUnknown);
+++
+++    y_ = next_y;
+++    ++bands_;
+++    if (y_ >= source_height_ && index_ >= locks_.size()) {
+++      Finish();
+++      return false;
+++    }
+++    return true;
+++  }
+++
+++  void Schedule() {
+++    if (!frame_ || !callback_) {
+++      Fail();
+++      return;
+++    }
+++    frame_->GetTaskRunner(TaskType::kInternalDefault)
+++        ->PostTask(FROM_HERE,
+++                   BindOnce(&DocumentPreviewJob::Run, WrapPersistent(this)));
+++  }
+++
+++  void Fail() {
+++    if (!callback_)
+++      return;
+++    std::move(callback_).Run(std::nullopt);
+++  }
+++
+++  void Finish() {
+++    if (!callback_)
+++      return;
+++    sk_sp<SkImage> image = SkImages::RasterFromBitmap(bitmap_);
+++    SkWebpEncoder::Options options;
+++    options.fCompression = SkWebpEncoder::Compression::kLossy;
+++    options.fQuality = static_cast<float>(quality_);
+++    sk_sp<SkData> encoded = SkWebpEncoder::Encode(nullptr, image.get(), options);
+++    if (!encoded || encoded->size() < 12) {
+++      Fail();
+++      return;
+++    }
+++    Vector<uint8_t> bytes;
+++    bytes.Append(static_cast<const uint8_t*>(encoded->data()), encoded->size());
+++    std::move(callback_).Run(std::optional<Vector<uint8_t>>(std::move(bytes)));
+++  }
+++
+++  WeakMember<LocalFrame> frame_;
+++  mojom::blink::LocalMainFrame::CaptureDocumentPreviewCallback callback_;
+++  HeapVector<Member<DisplayLockContext>> locks_;
+++  HeapVector<Member<Element>> elements_;
+++  Vector<int> tops_;
+++  Vector<int> bottoms_;
+++  wtf_size_t index_ = 0;
+++  SkBitmap bitmap_;
+++  int origin_x_;
+++  int origin_y_;
+++  int source_width_;
+++  int source_height_;
+++  double scale_;
+++  int quality_;
+++  int y_ = 0;
+++  int bands_ = 0;
+++};
+++
 ++void LocalFrameMojoHandler::CaptureDocumentPreview(
 ++    int32_t max_width,
 ++    int32_t max_height,
@@ -216,9 +467,9 @@ index 000000000..96030c088
 ++    return;
 ++  }
 ++
-++  // The recording is the document's own size. The WebP is a smaller raster of
-++  // that recording, so the on-screen view is left alone.
-++  constexpr int kMaxEdge = 65536;
+++  // The bitmap is the scaled document. Strips are painted into it one at a
+++  // time so the renderer can handle input between them.
+++  constexpr int kMaxEdge = 1 << 20;
 ++  int source_width = std::min(document.width(), kMaxEdge);
 ++  int source_height = std::min(document.height(), kMaxEdge);
 ++  if (quality < 1)
@@ -226,10 +477,6 @@ index 000000000..96030c088
 ++  if (quality > 100)
 ++    quality = 100;
 ++
-++  // Frame paint coordinates start at the widget corner, outside the
-++  // safe-area border. That border is the empty strip beside a side panel.
-++  // DocumentSize() is the scrollable content, so shift the capture origin to
-++  // the inside edge of the border instead of shrinking the page.
 ++  int origin_x = 0;
 ++  int origin_y = 0;
 ++  if (Document* document_for_border = frame_->GetDocument()) {
@@ -239,24 +486,6 @@ index 000000000..96030c088
 ++        origin_y = std::max(0, style->BorderTopWidth());
 ++      }
 ++    }
-++  }
-++
-++  cc::PaintRecorder recorder;
-++  cc::PaintCanvas* canvas = recorder.beginRecording();
-++  paint_preview::PaintPreviewTracker tracker(base::UnguessableToken::Create(),
-++                                             web_frame->GetEmbeddingToken(),
-++                                             true);
-++  canvas->save();
-++  canvas->SetPaintPreviewTracker(&tracker);
-++  gfx::Rect bounds(origin_x, origin_y, source_width, source_height);
-++  bool painted = web_frame->CapturePaintPreview(
-++      bounds, canvas, /*include_linked_destinations=*/false,
-++      /*skip_accelerated_content=*/true, /*allow_scrollbars=*/false);
-++  canvas->restore();
-++  cc::PaintRecord record = recorder.finishRecordingAsPicture();
-++  if (!painted) {
-++    fail();
-++    return;
 ++  }
 ++
 ++  if (max_width < 1)
@@ -269,47 +498,11 @@ index 000000000..96030c088
 ++    fail();
 ++    return;
 ++  }
-++  int out_width =
-++      std::max(1, static_cast<int>(std::lround(source_width * scale)));
-++  int out_height =
-++      std::max(1, static_cast<int>(std::lround(source_height * scale)));
-++  constexpr int64_t kMaxPixels = 8 * 1024 * 1024;
-++  if (static_cast<int64_t>(out_width) * out_height > kMaxPixels) {
-++    fail();
-++    return;
-++  }
 ++
-++  SkBitmap bitmap;
-++  bitmap.allocPixels(
-++      SkImageInfo::MakeN32(out_width, out_height, kOpaque_SkAlphaType));
-++  if (!bitmap.getPixels()) {
-++    fail();
-++    return;
-++  }
-++  SkCanvas raster(bitmap);
-++  raster.clear(SK_ColorWHITE);
-++  // The recording is in frame coordinates, which start outside the safe-area
-++  // border. Skia applies the latest transform to the geometry first, so
-++  // translate in document pixels, then scale.
-++  raster.scale(static_cast<SkScalar>(scale), static_cast<SkScalar>(scale));
-++  raster.translate(static_cast<SkScalar>(-origin_x),
-++                   static_cast<SkScalar>(-origin_y));
-++  record.Playback(&raster);
-++
-++  sk_sp<SkImage> image = SkImages::RasterFromBitmap(bitmap);
-++  SkWebpEncoder::Options options;
-++  options.fCompression = SkWebpEncoder::Compression::kLossy;
-++  options.fQuality = static_cast<float>(quality);
-++  sk_sp<SkData> encoded = SkWebpEncoder::Encode(nullptr, image.get(), options);
-++  // A WebP file is a RIFF container. Twelve bytes covers the RIFF size and
-++  // the "WEBP" tag, so a shorter buffer is not an image.
-++  if (!encoded || encoded->size() < 12) {
-++    fail();
-++    return;
-++  }
-++  Vector<uint8_t> bytes;
-++  bytes.Append(static_cast<const uint8_t*>(encoded->data()), encoded->size());
-++  std::move(callback).Run(std::optional<Vector<uint8_t>>(std::move(bytes)));
+++  auto* job = MakeGarbageCollected<DocumentPreviewJob>(
+++      frame_.Get(), std::move(callback), origin_x, origin_y, source_width,
+++      source_height, scale, quality);
+++  job->Start();
 ++}
 ++
 + void LocalFrameMojoHandler::PluginActionAt(
