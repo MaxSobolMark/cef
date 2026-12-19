@@ -990,10 +990,10 @@ index 036a0ddc3..78673dcd3 100644
  ]
 diff --git a/patch/patches/blink_safe_area_viewport.patch b/patch/patches/blink_safe_area_viewport.patch
 new file mode 100644
-index 000000000..c04f80f08055effa039ea17d83830f7cddf97de3
+index 000000000..eb92170ebabe1378d0471e1b62555aee979615e4
 --- /dev/null
 +++ b/patch/patches/blink_safe_area_viewport.patch
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,446 @@
 +diff --git content/browser/renderer_host/render_widget_host_view_mac.mm content/browser/renderer_host/render_widget_host_view_mac.mm
 +index f4f60732d1eb71c6667437270a800581d6a115ca..d4de3792a560c39fec8dac8f9b3ee5eaebc605b4 100644
 +--- content/browser/renderer_host/render_widget_host_view_mac.mm
@@ -1417,6 +1417,29 @@ index 000000000..c04f80f08055effa039ea17d83830f7cddf97de3
 + }
 + 
 + void Page::SettingsChanged(ChangeType change_type) {
++diff --git third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
++index 68cdac28dad0ab7fe1a860b2b324e3144e56fae4..34581c2133487a7def6122f39061541433a766b8 100644
++--- third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
+++++ third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
++@@ -946,6 +946,18 @@ void PaintLayerScrollableArea::UpdateScrollDimensions() {
++   new_overflow_rect.Unite(PhysicalRect(
++       new_overflow_rect.offset, LayoutContentRect(kExcludeScrollbars).size));
++ 
+++  // The safe-area bottom border is covered by window chrome. The root scroller
+++  // clips to the full window, so the stable scroll limit leaves the last lines
+++  // under that border. Lengthen the overflow by the bottom inset only. Painting
+++  // stays full-window so the chrome can still sample the page.
+++  if (IsA<LayoutView>(GetLayoutBox())) {
+++    const LayoutUnit bottom_inset = GetLayoutBox()->BorderOutsets().bottom;
+++    if (bottom_inset > LayoutUnit()) {
+++      new_overflow_rect.ShiftBottomEdgeTo(new_overflow_rect.Bottom() +
+++                                          bottom_inset);
+++    }
+++  }
+++
++   bool resized = overflow_rect_.size != new_overflow_rect.size;
++   overflow_rect_ = new_overflow_rect;
++   if (resized)
 diff --git a/patch/patches/webkit_move_pip.patch b/patch/patches/webkit_move_pip.patch
 index 264020218..50743b276 100644
 --- a/patch/patches/webkit_move_pip.patch
