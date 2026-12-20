@@ -21,7 +21,7 @@ permissions:
 jobs:
   stage-1:
     name: macOS arm64 (Stage 1/8)
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       completed: ${{ steps.stage.outputs.completed }}
@@ -41,7 +41,7 @@ jobs:
     if: >-
       !failure() && !cancelled() &&
       needs.stage-1.outputs.completed != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       completed: ${{ steps.stage.outputs.completed }}
@@ -62,7 +62,7 @@ jobs:
       !failure() && !cancelled() &&
       needs.stage-1.outputs.completed != 'true' &&
       needs.stage-2.outputs.completed != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       completed: ${{ steps.stage.outputs.completed }}
@@ -84,7 +84,7 @@ jobs:
       needs.stage-1.outputs.completed != 'true' &&
       needs.stage-2.outputs.completed != 'true' &&
       needs.stage-3.outputs.completed != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       completed: ${{ steps.stage.outputs.completed }}
@@ -107,7 +107,7 @@ jobs:
       needs.stage-2.outputs.completed != 'true' &&
       needs.stage-3.outputs.completed != 'true' &&
       needs.stage-4.outputs.completed != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       completed: ${{ steps.stage.outputs.completed }}
@@ -131,7 +131,7 @@ jobs:
       needs.stage-3.outputs.completed != 'true' &&
       needs.stage-4.outputs.completed != 'true' &&
       needs.stage-5.outputs.completed != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       completed: ${{ steps.stage.outputs.completed }}
@@ -156,7 +156,7 @@ jobs:
       needs.stage-4.outputs.completed != 'true' &&
       needs.stage-5.outputs.completed != 'true' &&
       needs.stage-6.outputs.completed != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       completed: ${{ steps.stage.outputs.completed }}
@@ -182,7 +182,7 @@ jobs:
       needs.stage-5.outputs.completed != 'true' &&
       needs.stage-6.outputs.completed != 'true' &&
       needs.stage-7.outputs.completed != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       completed: ${{ steps.stage.outputs.completed }}
