@@ -116,7 +116,15 @@ case "$platform" in
       fi
     fi
 
-    export GN_DEFINES="is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome use_thin_lto=false is_cfi=false chrome_pgo_phase=false symbol_level=0 blink_symbol_level=0 use_clang_modules=false mac_sdk_path=\"${sdk_path}\""
+    # Chromium 160 links the selected Xcode SDK into the build directory itself
+    # (build/config/mac/mac_sdk.gni) and rejects an absolute mac_sdk_path, so only
+    # check that xcode-select now resolves to the 27.2 SDK.
+    sdk_version=$(xcrun --sdk macosx --show-sdk-version)
+    if [[ "$sdk_version" != 27.2* ]]; then
+      echo "ERROR: selected Xcode has macOS SDK ${sdk_version}, need 27.2 (sdk_path=${sdk_path})" >&2
+      exit 1
+    fi
+    export GN_DEFINES="is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome use_thin_lto=false is_cfi=false chrome_pgo_phase=false symbol_level=0 blink_symbol_level=0 use_clang_modules=false"
 
     if [[ "$(sysctl -n hw.memsize)" -le 8589934592 ]]; then
       export NINJA_CORE_LIMIT=3
