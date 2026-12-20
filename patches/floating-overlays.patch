@@ -1,5 +1,5 @@
 diff --git a/include/views/cef_browser_view.h b/include/views/cef_browser_view.h
-index 1395d0fcc..e27d3d93c 100644
+index 1395d0f..e27d3d9 100644
 --- a/include/views/cef_browser_view.h
 +++ b/include/views/cef_browser_view.h
 @@ -116,6 +116,22 @@ class CefBrowserView : public CefView {
@@ -26,7 +26,7 @@ index 1395d0fcc..e27d3d93c 100644
    /// Returns the runtime style for this BrowserView (ALLOY or CHROME). See
    /// cef_runtime_style_t documentation for details.
 diff --git a/include/views/cef_panel.h b/include/views/cef_panel.h
-index f74c22816..8a5b850b2 100644
+index f74c228..8a5b850 100644
 --- a/include/views/cef_panel.h
 +++ b/include/views/cef_panel.h
 @@ -79,6 +79,27 @@ class CefPanel : public CefView {
@@ -58,7 +58,7 @@ index f74c22816..8a5b850b2 100644
    /// Get the Layout.
    ///
 diff --git a/libcef/browser/views/basic_panel_impl.cc b/libcef/browser/views/basic_panel_impl.cc
-index cbcc6b1c7..c8d79a936 100644
+index cbcc6b1..c8d79a9 100644
 --- a/libcef/browser/views/basic_panel_impl.cc
 +++ b/libcef/browser/views/basic_panel_impl.cc
 @@ -31,3 +31,18 @@ views::View* CefBasicPanelImpl::CreateRootView() {
@@ -81,7 +81,7 @@ index cbcc6b1c7..c8d79a936 100644
 +      tint_color, border_color);
 +}
 diff --git a/libcef/browser/views/basic_panel_impl.h b/libcef/browser/views/basic_panel_impl.h
-index 7dc1ea24a..cd3e2c2b0 100644
+index 7dc1ea2..cd3e2c2 100644
 --- a/libcef/browser/views/basic_panel_impl.h
 +++ b/libcef/browser/views/basic_panel_impl.h
 @@ -26,6 +26,16 @@ class CefBasicPanelImpl
@@ -102,7 +102,7 @@ index 7dc1ea24a..cd3e2c2b0 100644
    // Create a new implementation object.
    // Always call Initialize() after creation.
 diff --git a/libcef/browser/views/basic_panel_view.cc b/libcef/browser/views/basic_panel_view.cc
-index d4cb32576..811de4039 100644
+index d4cb325..811de40 100644
 --- a/libcef/browser/views/basic_panel_view.cc
 +++ b/libcef/browser/views/basic_panel_view.cc
 @@ -1,13 +1,280 @@
@@ -391,7 +391,7 @@ index d4cb32576..811de4039 100644
  BEGIN_METADATA(CefBasicPanelView)
  END_METADATA
 diff --git a/libcef/browser/views/basic_panel_view.h b/libcef/browser/views/basic_panel_view.h
-index 39eebc967..d6442f58d 100644
+index 39eebc9..d6442f5 100644
 --- a/libcef/browser/views/basic_panel_view.h
 +++ b/libcef/browser/views/basic_panel_view.h
 @@ -1,13 +1,18 @@
@@ -473,7 +473,7 @@ index 39eebc967..d6442f58d 100644
 -#endif  // CEF_LIBCEF_BROWSER_VIEWS_BASIC_PANEL_VIEW_H_
 +#endif
 diff --git a/libcef/browser/views/browser_view_impl.cc b/libcef/browser/views/browser_view_impl.cc
-index 738121ccf..9209abd03 100644
+index deda7db..768e77c 100644
 --- a/libcef/browser/views/browser_view_impl.cc
 +++ b/libcef/browser/views/browser_view_impl.cc
 @@ -17,13 +17,169 @@
@@ -666,7 +666,7 @@ index 738121ccf..9209abd03 100644
  }
  
  void CefBrowserViewImpl::WebContentsDestroyed(
-@@ -273,6 +438,9 @@ void CefBrowserViewImpl::SetCornerRadius(int radius) {
+@@ -271,6 +436,9 @@ void CefBrowserViewImpl::SetCornerRadius(int radius) {
    }
    corner_radius_ = radius;
    ApplyCornerRadius();
@@ -676,7 +676,7 @@ index 738121ccf..9209abd03 100644
  }
  
  void CefBrowserViewImpl::ApplyCornerRadius() {
-@@ -291,6 +459,86 @@ void CefBrowserViewImpl::ApplyCornerRadius() {
+@@ -289,6 +457,86 @@ void CefBrowserViewImpl::ApplyCornerRadius() {
    }
  }
  
@@ -763,7 +763,7 @@ index 738121ccf..9209abd03 100644
  cef_runtime_style_t CefBrowserViewImpl::GetRuntimeStyle() {
    CEF_REQUIRE_VALID_RETURN(CEF_RUNTIME_STYLE_DEFAULT);
    return IsAlloyStyle() ? CEF_RUNTIME_STYLE_ALLOY : CEF_RUNTIME_STYLE_CHROME;
-@@ -305,9 +553,36 @@ void CefBrowserViewImpl::RequestFocus() {
+@@ -303,9 +551,36 @@ void CefBrowserViewImpl::RequestFocus() {
  
  void CefBrowserViewImpl::SetBackgroundColor(cef_color_t color) {
    CEF_REQUIRE_VALID_RETURN_VOID();
@@ -803,7 +803,7 @@ index 738121ccf..9209abd03 100644
    }
  }
  
-@@ -372,6 +647,11 @@ void CefBrowserViewImpl::AddedToWidget() {
+@@ -370,6 +645,11 @@ void CefBrowserViewImpl::AddedToWidget() {
  
    // May call Widget::ThemeChanged().
    cef_widget_->AddAssociatedProfile(profile_);
@@ -815,7 +815,7 @@ index 738121ccf..9209abd03 100644
  }
  
  void CefBrowserViewImpl::RemovedFromWidget() {
-@@ -385,6 +665,7 @@ void CefBrowserViewImpl::OnBoundsChanged() {
+@@ -383,6 +663,7 @@ void CefBrowserViewImpl::OnBoundsChanged() {
      on_bounds_changed_.Run();
    }
    ApplyCornerRadius();
@@ -824,7 +824,7 @@ index 738121ccf..9209abd03 100644
  
  bool CefBrowserViewImpl::OnGestureEvent(ui::GestureEvent* event) {
 diff --git a/libcef/browser/views/browser_view_impl.h b/libcef/browser/views/browser_view_impl.h
-index d24861a60..b3a4c011a 100644
+index d24861a..b3a4c01 100644
 --- a/libcef/browser/views/browser_view_impl.h
 +++ b/libcef/browser/views/browser_view_impl.h
 @@ -17,6 +17,7 @@
@@ -867,7 +867,7 @@ index d24861a60..b3a4c011a 100644
    base::WeakPtrFactory<CefBrowserViewImpl> weak_ptr_factory_;
  
 diff --git a/libcef/browser/views/layout_util.cc b/libcef/browser/views/layout_util.cc
-index 712cfa963..0b65b30a7 100644
+index 712cfa9..0b65b30 100644
 --- a/libcef/browser/views/layout_util.cc
 +++ b/libcef/browser/views/layout_util.cc
 @@ -42,6 +42,11 @@ class UserData : public base::SupportsUserData::Data {
@@ -892,7 +892,7 @@ index 712cfa963..0b65b30a7 100644
 +
  }  // namespace layout_util
 diff --git a/libcef/browser/views/layout_util.h b/libcef/browser/views/layout_util.h
-index ef7fec1d6..213d76ca0 100644
+index ef7fec1..213d76c 100644
 --- a/libcef/browser/views/layout_util.h
 +++ b/libcef/browser/views/layout_util.h
 @@ -25,6 +25,7 @@ CefRefPtr<CefLayout> GetFor(const views::View* owner_view);
@@ -904,7 +904,7 @@ index ef7fec1d6..213d76ca0 100644
  }  // namespace layout_util
  
 diff --git a/libcef/browser/views/panel_impl.h b/libcef/browser/views/panel_impl.h
-index 446490c5b..2122d0ba2 100644
+index 446490c..2122d0b 100644
 --- a/libcef/browser/views/panel_impl.h
 +++ b/libcef/browser/views/panel_impl.h
 @@ -15,6 +15,7 @@
@@ -976,29 +976,30 @@ index 446490c5b..2122d0ba2 100644
  
  CEF_PANEL_IMPL_T void CEF_PANEL_IMPL_D::RemoveChildView(
 diff --git a/patch/patch.cfg b/patch/patch.cfg
-index 036a0ddc3..78673dcd3 100644
+index a406398..37674ae 100644
 --- a/patch/patch.cfg
 +++ b/patch/patch.cfg
-@@ -893,5 +893,8 @@ patches = [
-     # Fix crash during shutdown in TaskManagerImpl::OnReceivedMemoryDump with
+@@ -907,6 +907,9 @@ patches = [
      # multi-threaded-message-loop.
      'name': 'chrome_browser_task_manager',
-+  },
+   },
 +  {
 +    'name': 'blink_safe_area_viewport',
-   }
- ]
++  },
+   {
+     # Guard background extensions dependency on enable_background_mode.
+     'name': 'chrome_browser_extensions_background',
 diff --git a/patch/patches/blink_safe_area_viewport.patch b/patch/patches/blink_safe_area_viewport.patch
 new file mode 100644
-index 000000000..4408f6768
+index 0000000..8c00ff4
 --- /dev/null
 +++ b/patch/patches/blink_safe_area_viewport.patch
 @@ -0,0 +1,272 @@
 +diff --git content/browser/renderer_host/render_widget_host_view_mac.mm content/browser/renderer_host/render_widget_host_view_mac.mm
-+index f4f60732d1eb71c6667437270a800581d6a115ca..d4de3792a560c39fec8dac8f9b3ee5eaebc605b4 100644
++index 71a351a24a92bc4ed745845f93f940e4c8292834..56d67707c8b03ace65b2284ed70758fc94ea8576 100644
 +--- content/browser/renderer_host/render_widget_host_view_mac.mm
 ++++ content/browser/renderer_host/render_widget_host_view_mac.mm
-+@@ -1751,8 +1751,7 @@ std::optional<SkColor> RenderWidgetHostViewMac::GetBackgroundColor() {
++@@ -1873,8 +1873,7 @@ std::optional<SkColor> RenderWidgetHostViewMac::GetBackgroundColor() {
 +   // where views are initialized as having a transparent background
 +   // inappropriately.
 +   // https://crbug.com/735407
@@ -1009,10 +1010,10 @@ index 000000000..4408f6768
 + 
 + viz::SurfaceId RenderWidgetHostViewMac::GetFallbackSurfaceIdForTesting() const {
 +diff --git third_party/blink/renderer/controller/blink_initializer.cc third_party/blink/renderer/controller/blink_initializer.cc
-+index 4d1f2acf58e43bf8d5e19294133647387f03cd0a..85a3960c6a4635e482d8affb37f85222925b9a8d 100644
++index 85cafb2501f39035f7db86204ae98ae3eae0e15c..bef8b0a5496ca36e5ac725abe80b6bb89786f45c 100644
 +--- third_party/blink/renderer/controller/blink_initializer.cc
 ++++ third_party/blink/renderer/controller/blink_initializer.cc
-+@@ -324,11 +324,9 @@ void BlinkInitializer::RegisterMemoryWatchers(Platform* platform) {
++@@ -332,11 +332,9 @@ void BlinkInitializer::RegisterMemoryWatchers(Platform* platform) {
 + }
 + 
 + void BlinkInitializer::InitLocalFrame(LocalFrame& frame) const {
@@ -1028,27 +1029,27 @@ index 000000000..4408f6768
 +       &DevToolsFrontendImpl::BindMojoRequest, WrapWeakPersistent(&frame)));
 + 
 +diff --git third_party/blink/renderer/core/css/resolver/style_resolver.cc third_party/blink/renderer/core/css/resolver/style_resolver.cc
-+index b65a7e01678cfa5afba69dde6f1ea287b088e9cf..0813f1e1690b0e831a430b96f6b6b4b8d39ad1b8 100644
++index c1d0c739861590793fcadf62dcab07fb94ea5c3c..44850e84b2fb359a75438fc9682f47141f2b3fad 100644
 +--- third_party/blink/renderer/core/css/resolver/style_resolver.cc
 ++++ third_party/blink/renderer/core/css/resolver/style_resolver.cc
-+@@ -34,6 +34,7 @@
++@@ -36,6 +36,7 @@
 + 
-+ #include "base/containers/adapters.h"
 + #include "base/memory/stack_allocated.h"
++ #include "base/no_destructor.h"
 ++#include "base/numerics/safe_conversions.h"
 + #include "base/types/optional_util.h"
 + #include "third_party/blink/public/mojom/use_counter/metrics/web_feature.mojom-blink.h"
 + #include "third_party/blink/public/web/web_print_page_description.h"
-+@@ -1287,6 +1288,8 @@ void StyleResolver::MatchAllRules(StyleResolverState& state,
++@@ -1394,6 +1395,8 @@ void StyleResolver::MatchAllRules(StyleResolverState& state,
 +   }
 + }
 + 
 ++CORE_EXPORT gfx::InsetsF GetViewportSafeAreaInsets(const Page* page);
 ++
-+ const ComputedStyle* StyleResolver::StyleForViewport() {
++ const ComputedStyle& StyleResolver::StyleForViewport() {
 +   ComputedStyleBuilder builder = InitialStyleBuilderForElement();
 + 
-+@@ -1295,12 +1298,43 @@ const ComputedStyle* StyleResolver::StyleForViewport() {
++@@ -1402,12 +1405,43 @@ const ComputedStyle& StyleResolver::StyleForViewport() {
 +   builder.SetDisplay(EDisplay::kBlock);
 +   builder.SetPosition(EPosition::kAbsolute);
 + 
@@ -1094,13 +1095,13 @@ index 000000000..4408f6768
 ++
 +   GetDocument().GetStyleEngine().ApplyVisionDeficiencyStyle(builder);
 + 
-+   return builder.TakeStyle();
++   return *builder.TakeStyle();
 +diff --git third_party/blink/renderer/core/dom/element.cc third_party/blink/renderer/core/dom/element.cc
-+index f8376b740289fb19c1b4d54c4a22a5576beede0e..e7421293102a2880e0e4d6bc194687739a829c97 100644
++index d521c87c15a64851066aa83c2fb76f569659b644..008c6ae095f1afa0b47d8d241518c3ea50baec82 100644
 +--- third_party/blink/renderer/core/dom/element.cc
 ++++ third_party/blink/renderer/core/dom/element.cc
-+@@ -2633,8 +2633,11 @@ int Element::clientWidth() {
-+                    layout_view->StyleRef())
++@@ -2730,8 +2730,11 @@ int Element::clientWidth() {
++                    layout_view->Style())
 +             .Round();
 +       }
 ++      const int border_w =
@@ -1109,11 +1110,11 @@ index 000000000..4408f6768
 +-          layout_view->GetLayoutSize(kExcludeScrollbars).width(),
 ++          std::max(0, layout_view->GetLayoutSize(kExcludeScrollbars).width() -
 ++                          border_w),
-+           layout_view->StyleRef());
++           layout_view->Style());
 +     }
 +   }
-+@@ -2675,8 +2678,11 @@ int Element::clientHeight() {
-+                    layout_view->StyleRef())
++@@ -2773,8 +2776,11 @@ int Element::clientHeight() {
++                    layout_view->Style())
 +             .Round();
 +       }
 ++      const int border_h =
@@ -1122,14 +1123,14 @@ index 000000000..4408f6768
 +-          layout_view->GetLayoutSize(kExcludeScrollbars).height(),
 ++          std::max(0, layout_view->GetLayoutSize(kExcludeScrollbars).height() -
 ++                          border_h),
-+           layout_view->StyleRef());
++           layout_view->Style());
 +     }
 +   }
 +diff --git third_party/blink/renderer/core/frame/display_cutout_client_impl.cc third_party/blink/renderer/core/frame/display_cutout_client_impl.cc
-+index a87d2ead82bde87c434028b4dc868406c21b719d..61e03b7c0bdbd1e08d2412798856e823f698cb7e 100644
++index 1ebcbeb65979fa5be664fd7d546717397767a124..202edb5a01033750d509a93499b782e715cd172f 100644
 +--- third_party/blink/renderer/core/frame/display_cutout_client_impl.cc
 ++++ third_party/blink/renderer/core/frame/display_cutout_client_impl.cc
-+@@ -33,7 +33,9 @@ void DisplayCutoutClientImpl::BindMojoReceiver(
++@@ -129,7 +129,9 @@ void DisplayCutoutClientImpl::BindMojoReceiver(
 + }
 + 
 + void DisplayCutoutClientImpl::SetSafeArea(const gfx::Insets& safe_area) {
@@ -1137,14 +1138,14 @@ index 000000000..4408f6768
 ++  if (frame_ && frame_->GetDocument() && frame_->GetDocument()->GetPage()) {
 ++    frame_->GetDocument()->GetPage()->SetMaxSafeAreaInsets(frame_, safe_area);
 ++  }
-+ }
 + 
-+ void DisplayCutoutClientImpl::Trace(Visitor* visitor) const {
++   // Fire at most one DevTools issue per frame lifetime.
++   if (!has_reported_missing_safe_area_inset_top_issue_ &&
 +diff --git third_party/blink/renderer/core/frame/local_frame_view.cc third_party/blink/renderer/core/frame/local_frame_view.cc
-+index e4a85866e08c05d4f03eafa8b11e98b8bf2a6895..51e17a31e19bcde686b4e83b22f17e37766ac59e 100644
++index ea26b5ed04697aa359258033868268267755d419..222c777384ef24ec9a5c401bc06f06a7dd4fa6f9 100644
 +--- third_party/blink/renderer/core/frame/local_frame_view.cc
 ++++ third_party/blink/renderer/core/frame/local_frame_view.cc
-+@@ -923,6 +923,10 @@ gfx::SizeF LocalFrameView::SmallViewportSizeForViewportUnits() const {
++@@ -1037,6 +1037,10 @@ gfx::SizeF LocalFrameView::SmallViewportSizeForViewportUnits() const {
 +     return gfx::SizeF();
 + 
 +   gfx::SizeF layout_size(layout_view->GetLayoutSize(kIncludeScrollbars));
@@ -1155,7 +1156,7 @@ index 000000000..4408f6768
 +   layout_size.InvScale(zoom);
 +   return layout_size;
 + }
-+@@ -969,6 +973,12 @@ gfx::SizeF LocalFrameView::ViewportSizeForMediaQueries() const {
++@@ -1083,6 +1087,12 @@ gfx::SizeF LocalFrameView::ViewportSizeForMediaQueries() const {
 +     }
 +   }
 +   gfx::SizeF viewport_size(layout_size_);
@@ -1169,10 +1170,10 @@ index 000000000..4408f6768
 +     viewport_size.Scale(1 / GetFrame().LayoutZoomFactor());
 +   }
 +diff --git third_party/blink/renderer/core/layout/layout_view.cc third_party/blink/renderer/core/layout/layout_view.cc
-+index 50714c854849c5a4858431fce7e935ae1acf6d52..9af84a4f270d36994076d55c25afae59532d168c 100644
++index a4727311f6783a80f0be88e979ac12bcb148bee7..b9b53c2657bdf96162187982871e5d155ba87699 100644
 +--- third_party/blink/renderer/core/layout/layout_view.cc
 ++++ third_party/blink/renderer/core/layout/layout_view.cc
-+@@ -831,6 +831,8 @@ LayoutUnit LayoutView::ViewLogicalHeightForPercentages() const {
++@@ -834,6 +834,8 @@ LayoutUnit LayoutView::ViewLogicalHeightForPercentages() const {
 +     size = initial_containing_block_size_for_printing_;
 +   } else {
 +     size = PhysicalSize(GetLayoutSize(kExcludeScrollbars));
@@ -1182,10 +1183,10 @@ index 000000000..4408f6768
 +   return IsHorizontalWritingMode() ? size.height : size.width;
 + }
 +diff --git third_party/blink/renderer/core/page/page.cc third_party/blink/renderer/core/page/page.cc
-+index 3b12e2235ded5b10f79eaf1e2dadf669357d558f..96b8bd3cf43c4f308f6d820e4eb2747aa3f931eb 100644
++index 53183fe05ef14b6cea1f7cabecf8e73e0b211cf9..87ca018edb72ac9c13d19a43c44aad6bb5bcdfda 100644
 +--- third_party/blink/renderer/core/page/page.cc
 ++++ third_party/blink/renderer/core/page/page.cc
-+@@ -85,6 +85,8 @@
++@@ -86,6 +86,8 @@
 + #include "third_party/blink/renderer/core/page/spatial_navigation_controller.h"
 + #include "third_party/blink/renderer/core/page/validation_message_client_impl.h"
 + #include "third_party/blink/renderer/core/paint/paint_layer_scrollable_area.h"
@@ -1194,7 +1195,7 @@ index 000000000..4408f6768
 + #include "third_party/blink/renderer/core/preferences/navigator_preferences.h"
 + #include "third_party/blink/renderer/core/preferences/preference_manager.h"
 + #include "third_party/blink/renderer/core/preferences/preference_overrides.h"
-+@@ -980,31 +982,62 @@ void Page::UpdateSafeAreaInsetWithBrowserControls(
++@@ -993,31 +995,62 @@ void Page::UpdateSafeAreaInsetWithBrowserControls(
 +   }
 + }
 + 
@@ -1267,24 +1268,24 @@ index 000000000..4408f6768
 + 
 + void Page::SettingsChanged(ChangeType change_type) {
 diff --git a/patch/patches/webkit_move_pip.patch b/patch/patches/webkit_move_pip.patch
-index 264020218..50743b276 100644
+index 3a6dc9e..d4c7cab 100644
 --- a/patch/patches/webkit_move_pip.patch
 +++ b/patch/patches/webkit_move_pip.patch
-@@ -155,7 +155,7 @@ index 6665c611f116832b8d441fedf8bc63bbb2ad8359..9fbc02c740cd25016c9822dbcea07443
+@@ -200,7 +200,7 @@ index ff77d47ddecf530a5bf1f35531f3b3806608148d..238349d404211494297f301ca9cd76cd
     base::ObserverList<WebViewObserver> observers_;
   };
  diff --git third_party/blink/renderer/core/frame/local_dom_window.cc third_party/blink/renderer/core/frame/local_dom_window.cc
--index 22771edd0624ced5031083baa478e8ccfc02fafa..73708de21c0b3afa0f1d6cf687ec1d6919314e37 100644
-+index 22771edd0624ced5031083baa478e8ccfc02fafa..8a55a413bbcbf050636c3d6d8bed6a94ec589ac5 100644
+-index ae1e6f8c4eb76fa5963fb5e81208ace677e23dfc..54e57435847c5b24405d5379c6763ed4d4b10af0 100644
++index ae1e6f8c4eb76fa5963fb5e81208ace677e23dfc..a06b0f3dfbdfe1024aee3fce22c455b35d203571 100644
  --- third_party/blink/renderer/core/frame/local_dom_window.cc
  +++ third_party/blink/renderer/core/frame/local_dom_window.cc
  @@ -51,6 +51,7 @@
-@@ -174,7 +174,25 @@ index 22771edd0624ced5031083baa478e8ccfc02fafa..73708de21c0b3afa0f1d6cf687ec1d69
+@@ -219,7 +219,25 @@ index ae1e6f8c4eb76fa5963fb5e81208ace677e23dfc..54e57435847c5b24405d5379c6763ed4
   #include "third_party/blink/renderer/core/html/custom/custom_element_registry.h"
-  #include "third_party/blink/renderer/core/html/fenced_frame/fence.h"
+  #include "third_party/blink/renderer/core/html/custom/custom_element_registry_assignment.h"
   #include "third_party/blink/renderer/core/html/forms/form_controller.h"
--@@ -1985,8 +1987,9 @@ void LocalDOMWindow::moveBy(int x, int y) const {
-+@@ -1670,7 +1672,16 @@ gfx::Size LocalDOMWindow::GetViewportSize() const {
+-@@ -2613,6 +2615,12 @@ DOMWindow* LocalDOMWindow::openPictureInPictureWindow(
++@@ -1779,7 +1781,16 @@ gfx::Size LocalDOMWindow::GetViewportSize() const {
 +     }
 +   }
 + 
@@ -1302,43 +1303,25 @@ index 264020218..50743b276 100644
 + }
 + 
 + int LocalDOMWindow::innerHeight() const {
-+@@ -1985,8 +1996,9 @@ void LocalDOMWindow::moveBy(int x, int y) const {
-      return;
-    }
-  
-@@ -185,7 +203,7 @@ index 22771edd0624ced5031083baa478e8ccfc02fafa..73708de21c0b3afa0f1d6cf687ec1d69
-  
-    LocalFrame* frame = GetFrame();
-    Page* page = frame->GetPage();
--@@ -2006,8 +2009,9 @@ void LocalDOMWindow::moveTo(int x, int y) const {
-+@@ -2006,8 +2018,9 @@ void LocalDOMWindow::moveTo(int x, int y) const {
-      return;
-    }
-  
-@@ -196,7 +214,7 @@ index 22771edd0624ced5031083baa478e8ccfc02fafa..73708de21c0b3afa0f1d6cf687ec1d69
-  
-    LocalFrame* frame = GetFrame();
-    Page* page = frame->GetPage();
--@@ -2030,7 +2034,8 @@ void LocalDOMWindow::resizeBy(int x,
-+@@ -2030,7 +2043,8 @@ void LocalDOMWindow::resizeBy(int x,
-    }
-  
-    if (IsPictureInPictureWindow()) {
-@@ -206,7 +224,7 @@ index 22771edd0624ced5031083baa478e8ccfc02fafa..73708de21c0b3afa0f1d6cf687ec1d69
-        exception_state.ThrowDOMException(
-            DOMExceptionCode::kNotAllowedError,
-            "resizeBy() requires user activation in document picture-in-picture");
--@@ -2058,7 +2063,8 @@ void LocalDOMWindow::resizeTo(int width,
-+@@ -2058,7 +2072,8 @@ void LocalDOMWindow::resizeTo(int width,
-    }
-  
-    if (IsPictureInPictureWindow()) {
-@@ -216,7 +234,7 @@ index 22771edd0624ced5031083baa478e8ccfc02fafa..73708de21c0b3afa0f1d6cf687ec1d69
-        exception_state.ThrowDOMException(
-            DOMExceptionCode::kNotAllowedError,
-            "resizeTo() requires user activation in document picture-in-picture");
--@@ -2501,6 +2507,12 @@ DOMWindow* LocalDOMWindow::openPictureInPictureWindow(
-+@@ -2501,6 +2516,12 @@ DOMWindow* LocalDOMWindow::openPictureInPictureWindow(
++@@ -2613,6 +2624,12 @@ DOMWindow* LocalDOMWindow::openPictureInPictureWindow(
         To<LocalDOMWindow>(result.frame->DomWindow());
     pip_dom_window->SetIsPictureInPictureWindow();
   
+@@ -232,7 +250,7 @@ index ae1e6f8c4eb76fa5963fb5e81208ace677e23dfc..54e57435847c5b24405d5379c6763ed4
+    // Ensure that we're using the same compatibility mode as the opener document.
+    pip_dom_window->document()->SetCompatibilityMode(
+        entered_window->document()->GetCompatibilityMode());
+-@@ -2784,7 +2792,8 @@ void LocalDOMWindow::SetIsPictureInPictureWindow() {
++@@ -2784,7 +2801,8 @@ void LocalDOMWindow::SetIsPictureInPictureWindow() {
+  
+  bool LocalDOMWindow::CanMoveWindow() const {
+    return GetFrame() && GetFrame()->IsOutermostMainFrame() &&
+@@ -242,7 +260,7 @@ index ae1e6f8c4eb76fa5963fb5e81208ace677e23dfc..54e57435847c5b24405d5379c6763ed4
+           !alwaysOnTopPopup();
+  }
+  
+-@@ -2796,7 +2805,8 @@ bool LocalDOMWindow::CanResizeWindow(const char* method_name,
++@@ -2796,7 +2814,8 @@ bool LocalDOMWindow::CanResizeWindow(const char* method_name,
+    }
+  
+    if (IsPictureInPictureWindow()) {

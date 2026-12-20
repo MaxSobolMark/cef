@@ -69,13 +69,13 @@ case "$platform" in
     fi
     tar_cmd=gtar
 
-    # Prefer an installed Xcode carrying MacOSX26.5.sdk (expected by Chromium 150's bundled lld),
+    # Prefer an installed Xcode carrying MacOSX27.2.sdk (mac_sdk_official_version of Chromium 160),
     # expose it at a stable path (/Applications/Xcode.app) across stages, and remove other Xcode
     # bundles so the runner disk has enough room for the Chromium checkout and build artifacts.
     keep_xcode=""
-    for candidate in /Applications/Xcode_26.6*.app /Applications/Xcode_26.5*.app /Applications/Xcode*.app; do
+    for candidate in /Applications/Xcode_27.2*.app /Applications/Xcode*.app; do
       [[ -e "$candidate" ]] || continue
-      if [[ -d "$candidate/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk" ]]; then
+      if [[ -d "$candidate/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk" ]]; then
         keep_xcode=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$candidate")
         break
       fi
@@ -107,10 +107,10 @@ case "$platform" in
       "$HOME/.gradle" \
       "$HOME/.m2" || true
 
-    sdk_path="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk"
+    sdk_path="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk"
     if [[ ! -d "$sdk_path" ]]; then
-      if [[ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]]; then
-        sdk_path="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+      if [[ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk" ]]; then
+        sdk_path="/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk"
       else
         sdk_path=$(xcrun --sdk macosx --show-sdk-path)
       fi
