@@ -1204,9 +1204,9 @@ index 0000000..8c00ff4
 ++using ViewportSafeAreaMap = GCedHeapHashMap<WeakMember<const Page>, gfx::InsetsF>;
 ++
 ++ViewportSafeAreaMap& GetViewportSafeAreaMap() {
-++  DEFINE_STATIC_LOCAL(Persistent<ViewportSafeAreaMap>, map,
-++                      (MakeGarbageCollected<ViewportSafeAreaMap>()));
-++  return *map;
+++  static base::NoDestructor<Persistent<ViewportSafeAreaMap>> map(
+++      MakeGarbageCollected<ViewportSafeAreaMap>());
+++  return **map;
 ++}
 ++
 ++}
