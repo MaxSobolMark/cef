@@ -13,6 +13,11 @@ on:
         required: true
         default: c1a097eaa7738483abe2ea9d6297a937d6a884c0
         type: string
+      resume_run_id:
+        description: Earlier run whose latest checkpoint to resume from (optional)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -34,6 +39,7 @@ jobs:
           stage: "1"
           cef_branch: ${{ inputs.cef_branch }}
           cef_checkout: ${{ inputs.cef_checkout }}
+          resume_run_id: ${{ inputs.resume_run_id }}
 
   stage-2:
     name: macOS arm64 (Stage 2/8)
@@ -54,6 +60,7 @@ jobs:
           stage: "2"
           cef_branch: ${{ inputs.cef_branch }}
           cef_checkout: ${{ inputs.cef_checkout }}
+          resume_run_id: ${{ inputs.resume_run_id }}
 
   stage-3:
     name: macOS arm64 (Stage 3/8)
@@ -75,6 +82,7 @@ jobs:
           stage: "3"
           cef_branch: ${{ inputs.cef_branch }}
           cef_checkout: ${{ inputs.cef_checkout }}
+          resume_run_id: ${{ inputs.resume_run_id }}
 
   stage-4:
     name: macOS arm64 (Stage 4/8)
@@ -97,6 +105,7 @@ jobs:
           stage: "4"
           cef_branch: ${{ inputs.cef_branch }}
           cef_checkout: ${{ inputs.cef_checkout }}
+          resume_run_id: ${{ inputs.resume_run_id }}
 
   stage-5:
     name: macOS arm64 (Stage 5/8)
@@ -120,6 +129,7 @@ jobs:
           stage: "5"
           cef_branch: ${{ inputs.cef_branch }}
           cef_checkout: ${{ inputs.cef_checkout }}
+          resume_run_id: ${{ inputs.resume_run_id }}
 
   stage-6:
     name: macOS arm64 (Stage 6/8)
@@ -144,6 +154,7 @@ jobs:
           stage: "6"
           cef_branch: ${{ inputs.cef_branch }}
           cef_checkout: ${{ inputs.cef_checkout }}
+          resume_run_id: ${{ inputs.resume_run_id }}
 
   stage-7:
     name: macOS arm64 (Stage 7/8)
@@ -169,6 +180,7 @@ jobs:
           stage: "7"
           cef_branch: ${{ inputs.cef_branch }}
           cef_checkout: ${{ inputs.cef_checkout }}
+          resume_run_id: ${{ inputs.resume_run_id }}
 
   stage-8:
     name: macOS arm64 (Stage 8/8)
@@ -195,6 +207,7 @@ jobs:
           stage: "8"
           cef_branch: ${{ inputs.cef_branch }}
           cef_checkout: ${{ inputs.cef_checkout }}
+          resume_run_id: ${{ inputs.resume_run_id }}
 
   publish:
     name: Publish macOS arm64

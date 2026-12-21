@@ -18,6 +18,10 @@ inputs:
     description: Maximum compilation minutes for this stage before checkpointing
     required: false
     default: "285"
+  resume_run_id:
+    description: Run whose latest checkpoint stage 1 starts from (empty starts from scratch)
+    required: false
+    default: ""
 
 outputs:
   completed:
@@ -28,18 +32,26 @@ runs:
   using: composite
   steps:
     - name: Locate latest build checkpoint
-      if: inputs.stage != '1'
+      if: inputs.stage != '1' || inputs.resume_run_id != ''
       id: find-checkpoint
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         PLATFORM: ${{ inputs.platform }}
         CURRENT_STAGE: ${{ inputs.stage }}
+        RESUME_RUN_ID: ${{ inputs.resume_run_id }}
       run: |
         set -euo pipefail
+        source_run=$GITHUB_RUN_ID
+        if [[ "$CURRENT_STAGE" == "1" && -n "$RESUME_RUN_ID" ]]; then
+          # Stage 1 of a resumed run takes the newest checkpoint of the earlier run.
+          source_run=$RESUME_RUN_ID
+          CURRENT_STAGE=1000
+        fi
+        echo "run_id=${source_run}" >> "$GITHUB_OUTPUT"
         artifacts_json=""
         for attempt in 1 2 3; do
-          if artifacts_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --paginate --slurp); then
+          if artifacts_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${source_run}/artifacts" --paginate --slurp); then
             break
           fi
           if [[ "$attempt" -eq 3 ]]; then
@@ -61,11 +73,14 @@ runs:
         echo "artifact_name=${latest}" >> "$GITHUB_OUTPUT"
 
     - name: Download previous build checkpoint
-      if: inputs.stage != '1' && steps.find-checkpoint.outputs.artifact_name != ''
+      if: steps.find-checkpoint.outputs.artifact_name != ''
       uses: actions/download-artifact@v8
       with:
         name: ${{ steps.find-checkpoint.outputs.artifact_name }}
         path: ${{ runner.temp }}/cef-checkpoint-in
+        run-id: ${{ steps.find-checkpoint.outputs.run_id }}
+        repository: ${{ github.repository }}
+        github-token: ${{ github.token }}
 
     - name: Compile CEF stage ${{ inputs.stage }}
       id: compile
@@ -75,7 +90,7 @@ runs:
         CEF_BRANCH: ${{ inputs.cef_branch }}
         CEF_CHECKOUT: ${{ inputs.cef_checkout }}
         COMPILE_MINUTES: ${{ inputs.compile_minutes }}
-        CHECKPOINT_IN: ${{ (inputs.stage != '1' && steps.find-checkpoint.outputs.artifact_name != '') && format('{0}/cef-checkpoint-in/cef-out.tar.zst', runner.temp) || '' }}
+        CHECKPOINT_IN: ${{ steps.find-checkpoint.outputs.artifact_name != '' && format('{0}/cef-checkpoint-in/cef-out.tar.zst', runner.temp) || '' }}
         CHECKPOINT_OUT: ${{ runner.temp }}/cef-checkpoint-out/cef-out.tar.zst
         DIST_OUT: ${{ runner.temp }}/cef-dist-out
       run: bash "$GITHUB_WORKSPACE/scripts/ci-build-stage.sh"
