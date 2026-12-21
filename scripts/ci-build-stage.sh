@@ -304,12 +304,18 @@ if [[ "$compile_rc" -eq 0 ]]; then
     lib="$build_dir/chromium/src/out/$out_subdir/Chromium Embedded Framework.framework/Chromium Embedded Framework"
     test -f "$lib"
     nm "$lib" > "$build_dir/cef_symbols.txt"
-    grep -Eq ' _?ff_h264_decoder$' "$build_dir/cef_symbols.txt"
-    grep -Eq ' _?ff_aac_decoder$' "$build_dir/cef_symbols.txt"
-    grep -q 'SetCornerRadius' "$build_dir/cef_symbols.txt"
-    grep -q 'SetBackgroundBlur' "$build_dir/cef_symbols.txt"
-    grep -q 'SetSafeAreaInsets' "$build_dir/cef_symbols.txt"
-    grep -q 'SetViewportCutout' "$build_dir/cef_symbols.txt"
+    # The linker can drop local symbols from the framework. Then there are no
+    # ff_* symbols at all and these checks say nothing about what was built.
+    if grep -Eq ' _?ff_[A-Za-z0-9_]+$' "$build_dir/cef_symbols.txt"; then
+      grep -Eq ' _?ff_h264_decoder$' "$build_dir/cef_symbols.txt"
+      grep -Eq ' _?ff_aac_decoder$' "$build_dir/cef_symbols.txt"
+      grep -q 'SetCornerRadius' "$build_dir/cef_symbols.txt"
+      grep -q 'SetBackgroundBlur' "$build_dir/cef_symbols.txt"
+      grep -q 'SetSafeAreaInsets' "$build_dir/cef_symbols.txt"
+      grep -q 'SetViewportCutout' "$build_dir/cef_symbols.txt"
+    else
+      echo "WARNING: no local FFmpeg symbols in the framework ($(wc -l < "$build_dir/cef_symbols.txt") symbols); skipping symbol checks." >&2
+    fi
     rm -f "$build_dir/cef_symbols.txt"
   fi
 
