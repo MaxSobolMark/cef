@@ -90,7 +90,7 @@ diff --git a/libcef/browser/views/browser_view_impl.cc b/libcef/browser/views/br
 +  const gfx::RoundedCornersF radii(static_cast<float>(corner_radius_.value()));
 +  for (views::View* child : view->children()) {
 +    if (auto* host = views::AsViewClass<views::NativeViewHost>(child)) {
-+      host->SetCornerRadii(radii);
++      host->SetNativeViewCornerRadii(radii);
 +    }
 +  }
 +}
