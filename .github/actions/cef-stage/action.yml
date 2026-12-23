@@ -19,7 +19,7 @@ inputs:
     required: false
     default: "285"
   resume_run_id:
-    description: Run whose latest checkpoint stage 1 starts from (empty starts from scratch)
+    description: Run whose latest checkpoint the build starts from when this run has none yet (empty starts from scratch)
     required: false
     default: ""
 
@@ -42,34 +42,39 @@ runs:
         RESUME_RUN_ID: ${{ inputs.resume_run_id }}
       run: |
         set -euo pipefail
+        # Prints the newest unexpired checkpoint of run $1 from a stage before $2.
+        latest_checkpoint() {
+          local artifacts_json=""
+          for attempt in 1 2 3; do
+            if artifacts_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$1/artifacts" --paginate --slurp); then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "ERROR: Failed to list artifacts of run $1 after 3 attempts." >&2
+              return 1
+            fi
+            sleep $((attempt * 5))
+          done
+          jq -r \
+            --arg platform "$PLATFORM" \
+            --argjson current "$2" \
+            '[.[].artifacts[]
+              | select(.expired == false)
+              | select(.name | test("^cef-checkpoint-" + $platform + "-[0-9]+$"))
+              | . + {stage_num: (.name | sub("^cef-checkpoint-" + $platform + "-"; "") | tonumber)}
+              | select(.stage_num < $current)
+             ] | sort_by(.stage_num) | last | .name // ""' <<< "$artifacts_json"
+        }
         source_run=$GITHUB_RUN_ID
-        if [[ "$CURRENT_STAGE" == "1" && -n "$RESUME_RUN_ID" ]]; then
-          # Stage 1 of a resumed run takes the newest checkpoint of the earlier run.
+        latest=$(latest_checkpoint "$source_run" "$CURRENT_STAGE")
+        # With nothing from this run yet (stage 1, or earlier stages never got a
+        # runner), a resumed run takes the newest checkpoint of the earlier run.
+        if [[ -z "$latest" && -n "$RESUME_RUN_ID" ]]; then
           source_run=$RESUME_RUN_ID
-          CURRENT_STAGE=1000
+          latest=$(latest_checkpoint "$source_run" 1000)
         fi
+        echo "Latest checkpoint before stage ${CURRENT_STAGE}: ${latest:-<none>} (run ${source_run})"
         echo "run_id=${source_run}" >> "$GITHUB_OUTPUT"
-        artifacts_json=""
-        for attempt in 1 2 3; do
-          if artifacts_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${source_run}/artifacts" --paginate --slurp); then
-            break
-          fi
-          if [[ "$attempt" -eq 3 ]]; then
-            echo "ERROR: Failed to list run artifacts after 3 attempts." >&2
-            exit 1
-          fi
-          sleep $((attempt * 5))
-        done
-        latest=$(jq -r \
-          --arg platform "$PLATFORM" \
-          --argjson current "$CURRENT_STAGE" \
-          '[.[].artifacts[]
-            | select(.expired == false)
-            | select(.name | test("^cef-checkpoint-" + $platform + "-[0-9]+$"))
-            | . + {stage_num: (.name | sub("^cef-checkpoint-" + $platform + "-"; "") | tonumber)}
-            | select(.stage_num < $current)
-           ] | sort_by(.stage_num) | last | .name // ""' <<< "$artifacts_json")
-        echo "Latest checkpoint before stage ${CURRENT_STAGE}: ${latest:-<none>}"
         echo "artifact_name=${latest}" >> "$GITHUB_OUTPUT"
 
     - name: Download previous build checkpoint
